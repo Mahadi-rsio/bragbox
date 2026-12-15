@@ -1,7 +1,7 @@
 {
   "id": "r2-launch-waitlist",
   "name": "Launch Waitlist",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Collect launch interest and review email addresses in a private PostgreSQL inbox.",
   "format": 3,
   "block": {

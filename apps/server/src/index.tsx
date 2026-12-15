@@ -16,7 +16,7 @@ import { connect, migrate, postgresDatabase } from '../../../packages/database/s
 import { connectionEncryption, connectionInput, testConnection } from './plugin-connection'
 import { visitorPluginIds, visitorStorage } from '../../../plugins/visitor-forms/server'
 import { contactStorage } from '../../../plugins/contact-form/server'
-import { loadServerPlugin, migrateServerPlugin, signedEnvelope } from './server-plugin'
+import { loadServerPlugin, migrateServerPlugin, installedEnvelope } from './server-plugin'
 import { downloadPlugin, registryCatalog, registryConfigured } from './plugin-registry'
 import { coreReleaseId, remotePluginId, type RemotePackage, availableBlocks, documentSchema, makeBlock, pluginCatalog, Layout, RenderBlock } from '../../../packages/sdk/src/index'
 
@@ -225,7 +225,7 @@ app.put('/api/admin/plugins/:id', async c => {
     const connection = await storedConnection()
     if (!connection) return c.json({ error: 'Connect PostgreSQL before activating this server plugin.' }, 409)
     try {
-      const plugin = await loadServerPlugin(signedEnvelope.parse(JSON.parse(executable)))
+      const plugin = await loadServerPlugin(installedEnvelope.parse(JSON.parse(executable)))
       if (plugin.payload.id !== id) return c.json({ error: 'Plugin identity mismatch.' }, 422)
       const database = postgresDatabase<never>(encryption.open(connection.credentials))
       try { await migrateServerPlugin(database, plugin) }
@@ -334,7 +334,7 @@ for (const scope of ['public', 'admin'] as const) {
     const connection = await storedConnection()
     if (!site || !connection) return c.json({ error: 'Plugin database unavailable.' }, 503)
     try {
-      const plugin = await loadServerPlugin(signedEnvelope.parse(JSON.parse(row.executable)))
+      const plugin = await loadServerPlugin(installedEnvelope.parse(JSON.parse(row.executable)))
       if (plugin.payload.id !== id) return c.notFound()
       const database = postgresDatabase<never>(encryption.open(connection.credentials))
       try {

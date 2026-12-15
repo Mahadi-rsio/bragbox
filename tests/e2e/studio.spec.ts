@@ -67,6 +67,7 @@ test('set up Studio, create a page in the builder, and publish it', async ({ pag
       const dashboard = await (await page.request.get('/api/admin/dashboard')).json()
       const pkg = dashboard.remotePackages.find((item: { id: string }) => item.id === 'r2-launch-waitlist')
       expect(pkg.format).toBe(3)
+      expect(pkg.version).toBe('1.0.1')
       expect(pkg).not.toHaveProperty('module')
     }
   }

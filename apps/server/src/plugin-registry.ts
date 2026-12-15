@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { compatiblePackage, remotePackageSchema, remoteRelease } from '../../../packages/sdk/src/index'
 
-import { signedEnvelope, verifyPlugin } from './server-plugin'
+import { signedEnvelope, verifyModule, verifyPlugin, type SignedEnvelope } from './server-plugin'
 
 const catalogSchema = z.object({
   format: z.literal(1),
@@ -40,7 +40,7 @@ async function download(path: string, ...fallback: string[]): Promise<Buffer> {
 
 export async function registryCatalog() {
   if (!origin) return []
-  const bytes = await download('catalog-v3.json', 'catalog-v2.json', 'catalog.json')
+  const bytes = await download('catalog-v4.json', 'catalog-v3.json', 'catalog-v2.json', 'catalog.json')
   return catalogSchema.parse(JSON.parse(bytes.toString())).releases
 }
 
@@ -50,10 +50,16 @@ export async function downloadPlugin(id: string, catalog?: Awaited<ReturnType<ty
   const bytes = await download(`packages/${entry.id}/${entry.version}.json`)
   if (createHash('sha256').update(bytes).digest('hex') !== entry.sha256) throw new Error('Plugin checksum mismatch')
   const raw = JSON.parse(bytes.toString())
-  const envelope = entry.server ? signedEnvelope.parse(raw) : undefined
-  const pkg = remotePackageSchema.parse(envelope ? verifyPlugin(envelope) : raw)
+  let envelope: SignedEnvelope | undefined = entry.server ? signedEnvelope.parse(raw) : undefined
+  const payload = envelope ? verifyPlugin(envelope) : undefined
+  const pkg = remotePackageSchema.parse(payload ?? raw)
   if ((pkg.format === 3) !== Boolean(envelope)) throw new Error('Plugin type mismatch')
   if (pkg.id !== entry.id || pkg.version !== entry.version || pkg.name !== entry.name || pkg.description !== entry.description) throw new Error('Plugin manifest mismatch')
   if (!compatiblePackage(pkg)) throw new Error('Plugin package is incompatible with this Bragbox version')
+  if (envelope && payload && 'moduleSha256' in payload) {
+    const moduleBytes = await download(`packages/${entry.id}/${entry.version}/server.mjs`)
+    verifyModule(payload, moduleBytes)
+    envelope = { ...envelope, artifact: moduleBytes.toString('base64') }
+  }
   return { pkg, envelope }
 }

@@ -10,8 +10,12 @@ export const signedEnvelope = z.object({
   payload: z.base64().max(60_000),
   signature: z.base64().length(88)
 }).strict()
-export type SignedEnvelope = z.infer<typeof signedEnvelope>
-const signedPayload = serverPluginManifest.extend({ module: z.string().min(1).max(40_000) }).strict()
+export const installedEnvelope = signedEnvelope.extend({ artifact: z.base64().max(53_336).optional() })
+export type SignedEnvelope = z.infer<typeof installedEnvelope>
+const signedPayload = z.union([
+  serverPluginManifest.extend({ module: z.string().min(1).max(40_000) }).strict(),
+  serverPluginManifest.extend({ moduleSha256: z.string().regex(/^[a-f0-9]{64}$/) }).strict()
+])
 type RouteContext = { db: Kysely<never>; siteId: string; publicRoutes: Hono; adminRoutes: Hono }
 type ExtensionModule = { migrations: Record<string, Migration>; register: (context: RouteContext) => void }
 
@@ -29,9 +33,18 @@ export function verifyPlugin(envelope: SignedEnvelope) {
   return signedPayload.parse(JSON.parse(bytes.toString('utf8')))
 }
 
+export function verifyModule(payload: ReturnType<typeof verifyPlugin>, artifact?: Buffer): Buffer {
+  if ('module' in payload) return Buffer.from(payload.module, 'utf8')
+  if (!artifact?.length || artifact.length > 40_000 || createHash('sha256').update(artifact).digest('hex') !== payload.moduleSha256) {
+    throw new Error('Server module checksum mismatch.')
+  }
+  return artifact
+}
+
 export async function loadServerPlugin(envelope: SignedEnvelope) {
   const payload = verifyPlugin(envelope)
-  const loaded = (await import(`data:text/javascript;base64,${Buffer.from(payload.module).toString('base64')}`)).default as ExtensionModule | undefined
+  const moduleBytes = verifyModule(payload, envelope.artifact ? Buffer.from(envelope.artifact, 'base64') : undefined)
+  const loaded = (await import(`data:text/javascript;base64,${moduleBytes.toString('base64')}`)).default as ExtensionModule | undefined
   if (!loaded || typeof loaded.register !== 'function' || !loaded.migrations || typeof loaded.migrations !== 'object' ||
       Object.values(loaded.migrations).some(migration => typeof migration?.up !== 'function')) {
     throw new Error('Invalid server plugin exports.')
