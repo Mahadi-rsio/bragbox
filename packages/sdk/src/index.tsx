@@ -11,10 +11,10 @@ export function defineBlock<F extends Fields>(block: {
 }
 
 export const blockSchema = z.object({
-  id: z.string().uuid(), type: z.string().regex(/^[\w-]+\/[\w-]+$/).max(100),
+  wide: z.boolean().optional(), id: z.string().uuid(), type: z.string().regex(/^[\w-]+\/[\w-]+$/).max(100),
   version: z.number().int().positive(), props: z.record(z.string().max(60), z.string().max(8000))
 })
-export const documentSchema = z.object({ schemaVersion: z.literal(1), blocks: z.array(blockSchema).max(100) })
+export const documentSchema = z.object({ schemaVersion: z.literal(1), layout: z.object({ columns: z.number().int().min(1).max(4), gap: z.number().int().min(0).max(80) }).optional(), blocks: z.array(blockSchema).max(100) })
 export type Block = z.infer<typeof blockSchema>
 export type BlockDocument = z.infer<typeof documentSchema>
 
@@ -249,4 +249,10 @@ export function RenderBlock({ block, editor = false, definitions = registry }: {
   if (!entry) return editor ? <p>Unavailable block · {block.type}. Its saved values are retained.</p> : null
   const defaults = Object.fromEntries(Object.entries(entry.fields).map(([key, field]) => [key, field.default ?? '']))
   return <>{entry.render({ ...defaults, ...block.props })}</>
+}
+
+export function Layout({ document, children }: { document: BlockDocument; children: ReactNode }) {
+  if (!document.layout) return <>{children}</>
+  const style = { '--columns': document.layout.columns, '--spacing': document.layout.gap + 'px' }
+  return <div className="site-grid" style={style as import('react').CSSProperties}>{children}</div>
 }

@@ -38,6 +38,14 @@ Open a page or post in Studio. Select **Edit** on an existing block, or add a bl
 
 Open **Plugin Store** to install Announcement Bar, Call to Action, Contact Form, Business Hours, Feature Cards, Testimonial, Newsletter Signup, or Feedback Collection. Each adds a block to the builder. Disabling or uninstalling an extension hides its blocks from the published site and keeps their saved values. Reinstall or enable it to show the blocks again. The catalog ships with NovaCMS.
 
+## Build responsive pages and manage images
+
+In the editor, choose **Page layout** for a grid of one to four columns. Adjust the gap or select a block and check **Span all columns**. The grid uses at most two columns below 701 px of content width and one below 461 px. Choose **Original flow** to return to the theme layout.
+
+Studio saves drafts after 1.8 seconds of inactivity. **Undo** and **Redo** keep up to 50 edits while the editor is open. Use Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z or the toolbar. Wait for **Draft saved** before leaving. Publishing remains manual.
+
+Open **Media library** in an Image or Testimonial block to search and reuse uploads. Still JPEG, PNG and WebP files up to 8 MiB and 32 megapixels are converted to WebP with a maximum long edge of 2560 px. Uploaded images are public immediately, even in drafts. Back up the media directory alongside your database. The default is `data/media` on the application volume. Set `MEDIA_DIR` to change it.
+
 ## Connect PostgreSQL
 
 For plugins, open **Database** in Studio. Paste a PostgreSQL connection URL, choose **Test connection**, and then **Save connection**. For a remote database, use `sslmode=verify-full` with a trusted certificate. Neon URLs with `sslmode=require&channel_binding=require` can be pasted directly. NovaCMS verifies TLS and enables SCRAM channel binding when the server offers it. Studio encrypts the saved URL with a key derived from `BETTER_AUTH_SECRET`. Keep that secret stable and keep a secure backup of it with your database backups.

@@ -2,6 +2,8 @@
 
 ## Shipped
 
+- [x] Searchable image library, responsive page grids, draft autosave and undo/redo.
+
 - [x] Self-hosted NovaCMS starter with a Node.js and Hono server, React Studio, strict TypeScript, and pnpm workspaces.
 - [x] Bootstrap-key setup, Better Auth sessions, one site administrator, and protected administrator APIs.
 - [x] SQLite default storage and PostgreSQL and MySQL adapters for CMS data, with tracked migrations.
@@ -22,8 +24,8 @@ See the [plugin authoring guide](docs/plugin-development.md) and [deployment ins
 - [ ] Distribute versioned plugin packages and manifests from Cloudflare R2.
 - [ ] Verify package integrity and SDK compatibility before local installation. Add bounded extraction, rollback, and recovery.
 - [ ] Add an extension SDK for independent packages, including route, settings, and hook registration.
-- [ ] Expand the builder with nested and reusable blocks, responsive styles, autosave, and undo and redo.
+- [ ] Expand the builder with nested and reusable blocks and per-breakpoint styles.
 - [ ] Add user roles, permission management, and SMTP password reset.
-- [ ] Add a media library, taxonomies, menus, and scheduled publishing.
+- [ ] Add media folders, taxonomies, menus, and scheduled publishing.
 - [ ] Add packaged themes, static generation, and cached SSR.
 - [ ] Add newsletter export, unsubscribe, and delivery integrations. The existing plugin collects opt-in addresses.

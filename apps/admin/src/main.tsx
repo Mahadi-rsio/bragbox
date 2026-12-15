@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, Blocks, Check, Database, FileText, GripVertical, LayoutDashboard, LogOut, Plug, Plus, Settings, Trash2 } from 'lucide-react'
-import { availableBlocks, makeBlock, RenderBlock, type Block, type BlockDocument } from '../../../packages/sdk/src/index'
+import { MediaPicker } from "./MediaPicker"
+import { Layout, availableBlocks, makeBlock, RenderBlock, type Block, type BlockDocument } from '../../../packages/sdk/src/index'
 import type { Content } from '../../../packages/database/src/index'
 import './studio.css'
 
@@ -170,7 +171,30 @@ function SortableBlock({ block, label, selected, choose }: { block: Block; label
 }
 
 function Builder({ initial, site, activePlugins, back }: { initial: Content; site: Site; activePlugins: string[]; back: () => void }) {
-  const [draft, setDraft] = useState({ title: initial.title, slug: initial.slug, document: JSON.parse(initial.blocks) as BlockDocument })
+  const [draft, update] = useState({ title: initial.title, slug: initial.slug, document: JSON.parse(initial.blocks) as BlockDocument })
+  type Draft = typeof draft
+  const [past, setPast] = useState<Draft[]>([])
+  const [future, setFuture] = useState<Draft[]>([])
+  const attempted = useRef<Draft | null>(null)
+  function setDraft(value: Draft | ((previous: Draft) => Draft)) {
+    setPast([...past.slice(-49), draft])
+    setFuture([])
+    update(typeof value === 'function' ? value(draft) : value)
+    setStatus('')
+  }
+  function step(redo: boolean) {
+    const next = (redo ? future : past).at(-1)
+    if (!next) return
+    setPast(redo ? [...past, draft] : past.slice(0, -1))
+    setFuture(redo ? future.slice(0, -1) : [...future, draft])
+    update(next)
+    setStatus('')
+    if (!next.document.blocks.some(block => block.id === selected)) setSelected('')
+  }
+  const layout = draft.document.layout
+  function setLayout(value: BlockDocument['layout']) {
+    setDraft({ ...draft, document: { ...draft.document, layout: value } })
+  }
   const [version, setVersion] = useState(initial.version)
   const [liveSlug, setLiveSlug] = useState(initial.liveSlug)
   const [saved, setSaved] = useState(JSON.stringify(draft))
@@ -197,6 +221,11 @@ function Builder({ initial, site, activePlugins, back }: { initial: Content; sit
     window.addEventListener('beforeunload', prevent)
     return () => window.removeEventListener('beforeunload', prevent)
   }, [dirty])
+  useEffect(() => {
+    if (!dirty || busy || attempted.current === draft) return
+    const timer = window.setTimeout(() => void save('save'), 1800)
+    return () => window.clearTimeout(timer)
+  }, [dirty, busy, draft, version])
   function replace(next: Block[]) { setDraft(value => ({ ...value, document: { ...value.document, blocks: next } })) }
   function append(type: string) { const block = makeBlock(type, definitions); replace([...blocks, block]); choose(block.id) }
   function move(delta: number) {
@@ -204,8 +233,9 @@ function Builder({ initial, site, activePlugins, back }: { initial: Content; sit
     if (index >= 0 && index + delta >= 0 && index + delta < blocks.length) replace(arrayMove(blocks, index, index + delta))
   }
   async function save(action: 'save' | 'publish' | 'unpublish') {
+    attempted.current = draft
     setBusy(true)
-    setStatus('')
+    setStatus('Saving…')
     try {
       const result = await api<{ version: number; liveSlug?: string | null }>(`admin/content/${initial.id}`, 'PUT', { ...draft, version, action })
       setVersion(result.version)
@@ -226,9 +256,16 @@ function Builder({ initial, site, activePlugins, back }: { initial: Content; sit
     try { await api(`admin/content/${initial.id}`, 'DELETE', { version }); back() }
     catch (e) { setStatus((e as Error).message); setBusy(false) }
   }
-  return <div className="builder"><header className="toolbar"><button onClick={() => { if (!dirty || confirm('Discard unsaved changes?')) back() }}><ArrowLeft size={16} /> Studio</button>
-    <strong>{draft.title || 'Untitled'}</strong><span role="status">{status || (dirty ? 'Unsaved changes' : liveSlug ? 'Published' : 'Draft')}</span>
+  return <div className="builder" onKeyDown={e => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z' && !(e.target as HTMLElement).matches('input[type=search]')) {
+      e.preventDefault()
+      step(e.shiftKey)
+    }
+  }}><header className="toolbar"><button disabled={busy} onClick={() => { if (!dirty || confirm('Discard unsaved changes?')) back() }}><ArrowLeft size={16} /> Studio</button>
+    <strong>{draft.title || 'Untitled'}</strong><span role="status">{dirty && attempted.current !== draft ? 'Unsaved changes' : status || (dirty ? 'Unsaved changes' : liveSlug ? 'Published' : 'Draft')}</span>
     {liveSlug && <a href={initial.kind === 'post' ? `/blog/${liveSlug}` : liveSlug === 'home' ? '/' : `/${liveSlug}`} target="_blank" rel="noreferrer">Live page <ArrowUpRight size={14} /></a>}
+    <button disabled={!past.length} onClick={() => step(false)}>Undo</button>
+    <button disabled={!future.length} onClick={() => step(true)}>Redo</button>
     <button disabled={busy} onClick={() => void save('save')}>Save draft</button><button disabled={busy} className="primary" onClick={() => void save('publish')}>Publish</button></header>
     <div className="builder-body"><aside className="panel"><h2>Structure</h2>
       <DndContext sensors={sensors} onDragEnd={({ active, over }) => {
@@ -241,7 +278,7 @@ function Builder({ initial, site, activePlugins, back }: { initial: Content; sit
       <button key={size} aria-pressed={viewport === size} onClick={() => setViewport(size)}>{size}</button>)}</div>
       <div className={`canvas site ${site.theme} ${viewport}`}><header><span>{site.name}</span></header><main>
         {!blocks.some(block => block.type === 'core/hero') && <h1>{draft.title}</h1>}
-        {blocks.map(block => <div key={block.id} className={`canvas-block ${selected === block.id ? 'selected' : ''}`}>
+        <Layout document={draft.document}>{blocks.map(block => <div key={block.id} className={`canvas-block ${block.wide ? "wide" : ""} ${selected === block.id ? 'selected' : ''}`}>
           <button className="select-block" aria-expanded={selected === block.id} onClick={() => choose(selected === block.id ? '' : block.id)}>Edit {blockLabel(block)}</button>
           <div className="block-preview" inert><RenderBlock block={block} editor definitions={definitions} /></div>
           {selected === block.id && <fieldset ref={editorRef} className="inline-fields">
@@ -254,18 +291,28 @@ function Builder({ initial, site, activePlugins, back }: { initial: Content; sit
                 setDraft(draft => ({ ...draft, document: { ...draft.document, blocks: draft.document.blocks.map(item =>
                   item.id === block.id ? { ...item, props: { ...item.props, [key]: next } } : item) } }))
               }
-              return <label key={key}><span>{field.label}</span>{field.type === 'textarea'
+              return <div key={key}><label><span>{field.label}</span>{field.type === 'textarea'
                 ? <textarea value={value} onChange={e => change(e.target.value)} rows={3} maxLength={8000} />
                 : <input value={value} onChange={e => change(e.target.value)} maxLength={8000} />}</label>
+                {field.type === 'url' && (key === 'src' || key === 'portrait') && <MediaPicker select={change} />}
+              </div>
             })}
           </fieldset>}
-        </div>)}
+        </div>)}</Layout>
         {!blocks.length && <p className="muted">Add a block to start building this page.</p>}
       </main><footer>{site.name}</footer></div></main>
     <aside className="panel properties"><h2>{definition?.label ?? 'Entry settings'}</h2>
       {current && <><div className="actions"><button aria-label="Move up" onClick={() => move(-1)}><ArrowUp size={16} /></button><button aria-label="Move down" onClick={() => move(1)}><ArrowDown size={16} /></button>
       <button onClick={() => { const copy = { ...current, id: crypto.randomUUID() }; replace([...blocks, copy]); choose(copy.id) }}>Duplicate</button>
       <button aria-label="Delete block" onClick={() => { replace(blocks.filter(block => block.id !== selected)); choose('') }}><Trash2 size={16} /></button></div><hr /></>}
+      <label>Page layout<select value={layout?.columns ?? 0} onChange={e => {
+        const columns = Number(e.target.value)
+        setLayout(columns ? { columns, gap: layout?.gap ?? 24 } : undefined)
+      }}><option value={0}>Original flow</option>{[1,2,3,4].map(n => <option key={n} value={n}>{n} column{n > 1 ? 's' : ''}</option>)}</select></label>
+      {layout && <label>Grid gap · {layout.gap}px<input type="range" min="0" max="80" step="4" value={layout.gap}
+        onChange={e => setLayout({ ...layout, gap: Number(e.target.value) })} /></label>}
+      {layout && current && <label><input type="checkbox" checked={!!current.wide}
+        onChange={e => replace(blocks.map(block => block === current ? { ...block, wide: e.target.checked } : block))} /> Span all columns</label>}
       <label>Entry title<input value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label>
       <label>Slug<input value={draft.slug} onChange={e => setDraft({ ...draft, slug: e.target.value })} /></label>
       <div className="actions"><button onClick={() => void showHistory()}>Revisions</button>{liveSlug && <button disabled={busy} onClick={() => void save('unpublish')}>Unpublish</button>}</div>

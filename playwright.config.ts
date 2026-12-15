@@ -11,7 +11,7 @@ export default defineConfig({
     url: 'http://127.0.0.1:4410/healthz',
     env: {
       PORT: '4410', SITE_URL: 'http://127.0.0.1:4410', DATABASE_URL: '',
-      SQLITE_FILE: ':memory:', BOOTSTRAP_SECRET: 'playwright-local-setup-key',
+      MEDIA_DIR: 'test-results/media', SQLITE_FILE: ':memory:', BOOTSTRAP_SECRET: 'playwright-local-setup-key',
       BETTER_AUTH_SECRET: 'playwright-test-session-key-over-32-characters'
     }
   }

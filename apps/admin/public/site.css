@@ -27,3 +27,9 @@
 .site-testimonial figcaption span{display:block}
 .site-contact label.site-form-checkbox{display:flex;align-items:center;gap:8px}
 .site-contact select{font:inherit;padding:8px;border:1px solid var(--cms-border);border-radius:var(--cms-radius)}
+.site>main{container-type:inline-size}
+.site-grid{display:grid;grid-template-columns:repeat(var(--columns),minmax(0,1fr));gap:var(--spacing);align-items:start;overflow-wrap:anywhere}
+.site-grid>*{min-width:0}
+.site-grid>.wide{grid-column:1/-1}
+@container (max-width:700px){.site-grid{grid-template-columns:repeat(min(2,var(--columns)),minmax(0,1fr))}}
+@container (max-width:460px){.site-grid{grid-template-columns:minmax(0,1fr)}}

@@ -1,3 +1,4 @@
+import { media } from './media'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { serve } from '@hono/node-server'
@@ -15,7 +16,7 @@ import { connect, migrate } from '../../../packages/database/src/index'
 import { connectionEncryption, connectionInput, testConnection } from './plugin-connection'
 import { visitorPluginIds, visitorStorage } from '../../../plugins/visitor-forms/server'
 import { contactStorage } from '../../../plugins/contact-form/server'
-import { availableBlocks, documentSchema, makeBlock, pluginCatalog, RenderBlock } from '../../../packages/sdk/src/index'
+import { availableBlocks, documentSchema, makeBlock, pluginCatalog, Layout, RenderBlock } from '../../../packages/sdk/src/index'
 
 const port = Number(process.env.PORT ?? 3000)
 const flyApp = process.env.FLY_APP_NAME
@@ -71,11 +72,14 @@ function conflict(error: unknown) {
 const app = new Hono()
 app.use('*', secureHeaders({ referrerPolicy: 'strict-origin-when-cross-origin' }))
 app.use('/api/*', async (c, next) => { c.header('Cache-Control', 'no-store'); await next() })
-app.use('/api/*', bodyLimit({ maxSize: 64_000 }))
+const isUpload = (path: string, method: string) => path === '/api/admin/media' && method === 'POST'
+app.use('/api/*', (c, next) => bodyLimit({
+  maxSize: isUpload(c.req.path, c.req.method) ? 8 * 1024 * 1024 : 64_000
+})(c, next))
 app.use('/api/*', async (c, next) => {
   if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
     const origin = c.req.header('Origin')
-    const expectedType = formEndpoints.has(c.req.path) ? 'application/x-www-form-urlencoded' : 'application/json'
+    const expectedType = isUpload(c.req.path, c.req.method) ? 'application/octet-stream' : formEndpoints.has(c.req.path) ? 'application/x-www-form-urlencoded' : 'application/json'
     const type = c.req.header('Content-Type')?.split(';', 1)[0]?.trim()
     if (origin !== baseURL.origin || type !== expectedType) {
       return c.json({ error: 'Request origin or content type is invalid.' }, 403)
@@ -130,6 +134,7 @@ app.use('/api/admin/*', async (c, next) => {
   if (!site || !session || site.owner !== session.user.id) return c.json({ error: 'Sign in as the site administrator.' }, 401)
   await next()
 })
+app.route('/', media)
 app.get('/api/admin/dashboard', async c => {
   const entries = await db.selectFrom('content').select(['id', 'kind', 'title', 'slug', 'updated', 'liveSlug']).orderBy('updated', 'desc').execute()
   const site = await siteSettings()
@@ -312,7 +317,12 @@ app.get('*', async c => {
     <link rel="canonical" href={new URL(baseURL.origin + path).href} /><link rel="stylesheet" href="/site.css" /></head>
     <body className={`site ${site.theme}`}><header><a href="/">{site.name}</a><nav><a href="/blog">Blog</a>
       {!archive && links.filter(link => link.liveSlug !== 'home' && link.liveSlug !== 'blog').slice(0, 6).map(link => <a key={link.liveSlug} href={`/${link.liveSlug}`}>{link.liveTitle}</a>)}</nav></header>
-      <main>{document ? <>{!document.blocks.some(block => block.type === 'core/hero') && <h1>{title}</h1>}{document.blocks.map(block => <RenderBlock key={block.id} block={block} definitions={definitions} />)}</>
+      <main>{document ? <>{!document.blocks.some(block => block.type === 'core/hero') && <h1>{title}</h1>}<Layout document={document}>{document.blocks.map(block => {
+        const content = <RenderBlock key={block.id} block={block} definitions={definitions} />
+        if (!document.layout) return content
+        if (!definitions?.some(item => item.name === block.type && item.version === block.version)) return null
+        return <div key={block.id} className={block.wide ? "wide" : undefined}>{content}</div>
+      })}</Layout></>
         : <><h1>{title}</h1>{archive ? <ul>{links.map(link => <li key={link.liveSlug}><a href={`/blog/${link.liveSlug}`}>{link.liveTitle}</a></li>)}</ul> : <p>{missing ? 'Check the address or return to the homepage.' : site.description}</p>}</>}</main>
       <footer>{site.name}</footer></body></html>, { signal: AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(5000)]) })
   return new Response(stream, { status: missing ? 404 : 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } })
