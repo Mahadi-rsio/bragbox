@@ -54,6 +54,25 @@ export const registry = [
 
 export const pluginCatalog = [
   {
+    id: 'contact-form', name: 'Contact Form', version: '1.0.0', requiresPostgres: true,
+    description: 'Collect visitor messages in a PostgreSQL-backed inbox.',
+    block: defineBlock({
+      name: 'contact-form/form', label: 'Contact Form', version: 1,
+      fields: {
+        title: { type: 'text', label: 'Heading', default: 'Get in touch' },
+        button: { type: 'text', label: 'Button label', default: 'Send message' }
+      },
+      render: ({ title, button }) => <form className="site-contact" method="post" action="/api/contact-form/submit">
+        <h2>{title}</h2>
+        <label>Name<input name="name" required maxLength={120} autoComplete="name" /></label>
+        <label>Email<input name="email" type="email" required maxLength={254} autoComplete="email" /></label>
+        <label>Message<textarea name="message" required maxLength={4000} rows={5} /></label>
+        <label hidden>Leave this empty<input name="website" autoComplete="off" tabIndex={-1} /></label>
+        <button className="site-button" type="submit">{button}</button>
+      </form>
+    })
+  },
+  {
     id: 'announcement', name: 'Announcement Bar', version: '1.0.0',
     description: 'Add a notice and an optional link anywhere on a page.',
     block: defineBlock({
@@ -80,7 +99,7 @@ export const pluginCatalog = [
       render: ({ title, text, label, href }) => <section className="site-hero"><h2>{title}</h2><p>{text}</p>{label && safeUrl(href) && <a className="site-button" href={safeUrl(href)}>{label}</a>}</section>
     })
   }
-] satisfies { id: string; name: string; version: string; description: string; block: (typeof registry)[number] }[]
+] satisfies { id: string; name: string; version: string; description: string; requiresPostgres?: boolean; block: (typeof registry)[number] }[]
 
 export function availableBlocks(activePlugins: readonly string[] = []): typeof registry {
   return [...registry, ...pluginCatalog.filter(plugin => activePlugins.includes(plugin.id)).map(plugin => plugin.block)]

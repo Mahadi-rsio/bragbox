@@ -12,3 +12,4 @@ h1,h2,p{margin:0}h1{font-size:clamp(1.8rem,4vw,2.6rem);letter-spacing:-.05em}h2{
 .inline-fields legend{font-size:.8rem;font-weight:700;background:var(--paper);padding:0 5px;border-radius:4px}.inline-fields label:last-child{margin-bottom:0}
 .plugin-search{max-width:320px;margin-bottom:16px}.plugin-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:14px}
 .extension-card{padding:18px;display:grid;align-content:start;gap:12px}.extension-card p{color:var(--muted)}.extension-card .actions{margin:0}.plugin-heading{display:flex;align-items:center;justify-content:space-between}.database-card{max-width:620px}.database-card button{justify-self:start}
+.contact-inbox{margin-top:16px}.contact-inbox article{border-top:1px solid var(--line);padding-top:10px;overflow-wrap:anywhere}.contact-inbox article h3{margin:0}.contact-inbox article p{white-space:pre-wrap}

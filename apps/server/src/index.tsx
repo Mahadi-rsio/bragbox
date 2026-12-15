@@ -12,6 +12,8 @@ import { bodyLimit } from 'hono/body-limit'
 import { renderToReadableStream } from 'react-dom/server'
 import { z, ZodError } from 'zod'
 import { connect, migrate } from '../../../packages/database/src/index'
+import { connectionEncryption, connectionInput, testConnection } from './plugin-connection'
+import { contactStorage } from '../../../plugins/contact-form/server'
 import { availableBlocks, documentSchema, makeBlock, pluginCatalog, RenderBlock } from '../../../packages/sdk/src/index'
 
 const port = Number(process.env.PORT ?? 3000)
@@ -28,6 +30,7 @@ await migrate(db)
 const authOptions = { database: { db, type }, secret, baseURL: baseURL.origin, telemetry: { enabled: false }, emailAndPassword: { enabled: true } }
 await (await getMigrations(authOptions)).runMigrations()
 const auth = betterAuth(authOptions)
+const encryption = connectionEncryption(secret)
 
 const themes = z.enum(['default', 'minimal'])
 const installationInput = z.object({
@@ -43,6 +46,14 @@ const draftInput = z.object({
 const byId = (id: string) => db.selectFrom('content').selectAll().where('id', '=', id)
 const siteSettings = () => db.selectFrom('site').selectAll().where('id', '=', 'site').executeTakeFirst()
 const enabledPlugins = async () => (await db.selectFrom('plugin').select('id').where('active', '=', 1).execute()).map(plugin => plugin.id)
+const storedConnection = () => db.selectFrom('plugin_connection').select('credentials').where('id', '=', 'postgres').executeTakeFirst()
+async function withContact<T>(action: (storage: ReturnType<typeof contactStorage>) => Promise<T>) {
+  const connection = await storedConnection()
+  if (!connection) throw new Error('Missing plugin database connection.')
+  const storage = contactStorage(encryption.open(connection.credentials))
+  try { return await action(storage) }
+  finally { await storage.close() }
+}
 const now = () => new Date().toISOString()
 const equal = (left: string, right: string) => {
   const a = Buffer.from(left)
@@ -56,13 +67,15 @@ function conflict(error: unknown) {
 }
 
 const app = new Hono()
-app.use('*', secureHeaders())
+app.use('*', secureHeaders({ referrerPolicy: 'strict-origin-when-cross-origin' }))
 app.use('/api/*', async (c, next) => { c.header('Cache-Control', 'no-store'); await next() })
 app.use('/api/*', bodyLimit({ maxSize: 64_000 }))
 app.use('/api/*', async (c, next) => {
   if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
     const origin = c.req.header('Origin')
-    if (origin !== baseURL.origin || !c.req.header('Content-Type')?.startsWith('application/json')) {
+    const expectedType = c.req.path === '/api/contact-form/submit' ? 'application/x-www-form-urlencoded' : 'application/json'
+    const type = c.req.header('Content-Type')?.split(';', 1)[0]?.trim()
+    if (origin !== baseURL.origin || type !== expectedType) {
       return c.json({ error: 'Request origin or content type is invalid.' }, 403)
     }
   }
@@ -122,15 +135,21 @@ app.get('/api/admin/dashboard', async c => {
 })
 app.get('/api/admin/plugins', async c => {
   const installed = await db.selectFrom('plugin').selectAll().execute()
-  return c.json(pluginCatalog.map(({ id, name, version, description, block }) => {
+  return c.json(pluginCatalog.map(({ id, name, version, description, requiresPostgres, block }) => {
     const record = installed.find(plugin => plugin.id === id)
-    return { id, name, version, description, block: block.label, installed: !!record, active: record?.active === 1 }
+    return { id, name, version, description, requiresPostgres, block: block.label, installed: !!record, active: record?.active === 1 }
   }))
 })
 app.put('/api/admin/plugins/:id', async c => {
   const id = c.req.param('id')
-  if (!pluginCatalog.some(plugin => plugin.id === id)) return c.json({ error: 'Plugin not found.' }, 404)
+  const plugin = pluginCatalog.find(plugin => plugin.id === id)
+  if (!plugin) return c.json({ error: 'Plugin not found.' }, 404)
   const { action } = z.object({ action: z.enum(['install', 'enable', 'disable', 'uninstall']) }).parse(await c.req.json())
+  if (plugin.requiresPostgres && (action === 'install' || action === 'enable')) {
+    if (!await storedConnection()) return c.json({ error: 'Add a PostgreSQL connection in Database before installing Contact Form.' }, 409)
+    try { await withContact(storage => storage.migrate()) }
+    catch { return c.json({ error: 'Contact Form migrations failed. Check PostgreSQL connectivity and permission to create tables and indexes.' }, 503) }
+  }
   if (action === 'install') {
     try { await db.insertInto('plugin').values({ id, active: 1 }).execute() }
     catch (error) { if (!conflict(error)) throw error }
@@ -150,6 +169,55 @@ app.get('/api/admin/database', async c => {
   } catch {
     return c.json({ error: 'Could not connect to the configured PostgreSQL database.' }, 503)
   }
+})
+app.get('/api/admin/plugin-connection', async c => c.json({ configured: !!await storedConnection() }))
+app.post('/api/admin/plugin-connection/test', async c => {
+  const body = await c.req.json()
+  const saved = await storedConnection()
+  try {
+    const url = saved ? encryption.open(saved.credentials) : connectionInput.parse(body).url
+    await testConnection(url)
+    return c.json({ connected: true })
+  } catch (error) {
+    if (error instanceof ZodError) throw error
+    return c.json({ error: 'PostgreSQL connection failed. Check the URL, credentials, network, and TLS settings.' }, 422)
+  }
+})
+app.put('/api/admin/plugin-connection', async c => {
+  if (await storedConnection()) return c.json({ error: 'A PostgreSQL connection is already saved.' }, 409)
+  const { url } = connectionInput.parse(await c.req.json())
+  try { await testConnection(url) }
+  catch { return c.json({ error: 'PostgreSQL connection failed. Check the URL, credentials, network, and TLS settings.' }, 422) }
+  try {
+    await db.insertInto('plugin_connection').values({ id: 'postgres', credentials: encryption.seal(url) }).execute()
+  } catch (error) {
+    if (!conflict(error)) throw error
+    return c.json({ error: 'A PostgreSQL connection is already saved.' }, 409)
+  }
+  return c.json({ configured: true })
+})
+app.get('/api/admin/contact-form/inbox', async c => {
+  const site = await siteSettings()
+  if (!site || !(await enabledPlugins()).includes('contact-form')) return c.json({ error: 'Enable Contact Form to open its inbox.' }, 409)
+  try { return c.json(await withContact(storage => storage.inbox(site.owner))) }
+  catch { return c.json({ error: 'Could not load submissions from PostgreSQL.' }, 503) }
+})
+app.post('/api/contact-form/submit', async c => {
+  const site = await siteSettings()
+  if (!site || !(await enabledPlugins()).includes('contact-form')) return c.notFound()
+  const input = z.object({
+    name: z.string().trim().min(1).max(120),
+    email: z.email().max(254),
+    message: z.string().trim().min(1).max(4000),
+    website: z.string().max(2000).optional()
+  }).safeParse(await c.req.parseBody())
+  if (!input.success) return c.text('Enter a valid name, email, and message.', 400)
+  const { website, ...submission } = input.data
+  if (!website) {
+    try { await withContact(storage => storage.save(site.owner, submission)) }
+    catch { return c.text('The form could not be submitted. Try again shortly.', 503) }
+  }
+  return c.html('<!doctype html><html lang="en"><meta charset="utf-8"><title>Message sent</title><main><h1>Message sent</h1><p>Thanks for getting in touch.</p><p><a href="/">Return to the website</a></p></main></html>')
 })
 app.put('/api/admin/site', async c => {
   const input = z.object({ name: installationInput.shape.name, description: installationInput.shape.description, theme: themes }).parse(await c.req.json())

@@ -62,11 +62,13 @@ function EntryGate({ setup, done }: { setup: boolean; done: () => void }) {
     </form></main></div>
 }
 
-type Plugin = { id: string; name: string; version: string; description: string; block: string; installed: boolean; active: boolean }
+type Plugin = { id: string; name: string; version: string; description: string; block: string; installed: boolean; active: boolean; requiresPostgres?: boolean }
+type Submission = { id: string; name: string; email: string; message: string; receivedAt: string }
 type PluginAction = 'install' | 'enable' | 'disable' | 'uninstall'
 
 function PluginStore({ refresh }: { refresh: () => Promise<void> }) {
   const [plugins, setPlugins] = useState<Plugin[]>([])
+  const [inbox, setInbox] = useState<Submission[] | null>(null)
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
@@ -82,6 +84,7 @@ function PluginStore({ refresh }: { refresh: () => Promise<void> }) {
     if ((action === 'disable' || action === 'uninstall') && !confirm('Hide this plugin’s blocks from the published site? Saved block values will be available when you enable it again.')) return
     void run(async () => {
       await api('admin/plugins/' + plugin.id, 'PUT', { action })
+      if (plugin.id === 'contact-form') setInbox(null)
       await Promise.all([load(), refresh()])
     })
   }
@@ -91,34 +94,68 @@ function PluginStore({ refresh }: { refresh: () => Promise<void> }) {
     {error && <p className="error" role="alert">{error} <button onClick={() => void run(load)}>Retry</button></p>}
     <div className="plugin-grid">{shown.map(plugin => <article className="card extension-card" key={plugin.id}>
       <div className="plugin-heading"><Plug size={21} /><span className={`badge ${plugin.active ? 'live' : ''}`}>{plugin.active ? 'Active' : plugin.installed ? 'Disabled' : 'Available'}</span></div>
-      <h2>{plugin.name}</h2><p>{plugin.description}</p><small>Version {plugin.version} · {plugin.block} block</small>
+      <h2>{plugin.name}</h2><p>{plugin.description}</p><small>Version {plugin.version} · {plugin.block} block{plugin.requiresPostgres && ' · Requires PostgreSQL'}</small>
       <div className="actions">
         {plugin.installed ? <><button disabled={busy} onClick={() => apply(plugin, plugin.active ? 'disable' : 'enable')}>{plugin.active ? 'Disable' : 'Enable'}</button>
-          <button disabled={busy} onClick={() => apply(plugin, 'uninstall')}>Uninstall</button></>
+          <button disabled={busy} onClick={() => apply(plugin, 'uninstall')}>Uninstall</button>
+          {plugin.active && plugin.id === 'contact-form' && <button disabled={busy} onClick={() => void run(async () => {
+            setInbox(await api<Submission[]>('admin/contact-form/inbox'))
+          })}>Open inbox</button>}</>
           : <button className="primary" disabled={busy} onClick={() => apply(plugin, 'install')}>Install</button>}
       </div>
     </article>)}</div>
+    {inbox && <section className="card extension-card contact-inbox">
+      <div className="plugin-heading"><h2>Contact Form inbox</h2><button onClick={() => setInbox(null)}>Close inbox</button></div>
+      {inbox.length === 0 ? <p>No messages yet.</p> : inbox.map(message => <article key={message.id}>
+        <h3>{message.name}</h3><small>{message.email} · {new Date(message.receivedAt).toLocaleString()}</small><p>{message.message}</p>
+      </article>)}
+    </section>}
     {busy && !plugins.length && <p role="status">Loading plugins…</p>}
     {!busy && !error && !shown.length && <p>No plugins match your search.</p>}
   </section>
 }
 
 function DatabaseConnector() {
+  const [configured, setConfigured] = useState<boolean>()
+  const [url, setUrl] = useState('')
   const [result, setResult] = useState('')
+  const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  async function test() {
+  async function load() {
+    try { setConfigured((await api<{ configured: boolean }>('admin/plugin-connection')).configured) }
+    catch (error) { setError((error as Error).message) }
+  }
+  useEffect(() => { void load() }, [])
+  async function connect(save: boolean) {
     setBusy(true)
+    setResult('')
+    setError('')
     try {
-      const status = await api<{ engine: string; postgres: boolean; connected?: boolean }>('admin/database')
-      setResult(status.connected ? 'PostgreSQL connection verified.' : `This site currently runs on ${status.engine === 'sqlite' ? 'SQLite' : 'MySQL'}. PostgreSQL is not configured.`)
-    } catch (error) { setResult((error as Error).message) }
+      if (save) {
+        await api('admin/plugin-connection', 'PUT', { url })
+        setConfigured(true)
+        setUrl('')
+        setResult('PostgreSQL connection saved.')
+      } else {
+        await api('admin/plugin-connection/test', 'POST', configured ? {} : { url })
+        setResult('PostgreSQL connection verified.')
+      }
+    } catch (error) { setError((error as Error).message) }
     finally { setBusy(false) }
   }
-  return <section className="card extension-card database-card"><Database size={22} /><h2>PostgreSQL</h2>
-    <p>Set <code>DATABASE_URL</code> in the server environment to a PostgreSQL connection URL and restart the server. A different database opens a different site.</p>
-    <button className="primary" onClick={() => void test()} disabled={busy}>{busy ? 'Testing…' : 'Test connection'}</button>
+  return <form className="card extension-card database-card" onSubmit={e => { e.preventDefault(); void connect(true) }}>
+    <Database size={22} /><h2>PostgreSQL plugin database</h2>
+    <p>Connect a PostgreSQL database for plugins such as Contact Form. Studio stores the URL encrypted on the server.</p>
+    {configured === undefined ? (error ? <button type="button" onClick={() => { setError(''); void load() }}>Retry</button> : <p role="status">Loading connection…</p>) : <>
+      {configured ? <p>Connection saved. Test it here or install Contact Form from the Plugin Store.</p> :
+        <label>PostgreSQL connection URL<input type="password" name="connection-url" autoComplete="off" spellCheck={false} required
+          maxLength={2048} placeholder="postgresql://user:password@host:5432/database" value={url} onChange={e => setUrl(e.target.value)} /></label>}
+      <div className="actions"><button type="button" onClick={() => void connect(false)} disabled={busy || (!configured && !url.trim())}>Test connection</button>
+        {!configured && <button className="primary" disabled={busy || !url.trim()}>Save connection</button>}</div>
+    </>}
     {result && <p role="status">{result}</p>}
-  </section>
+    {error && <p role="alert" className="error">{error}</p>}
+  </form>
 }
 
 function SortableBlock({ block, label, selected, choose }: { block: Block; label: string; selected: boolean; choose: () => void }) {
@@ -264,7 +301,7 @@ function Studio({ data, refresh, logout }: { data: Dashboard; refresh: () => Pro
     <nav>{nav.map(({ label, icon: Icon }) => <button aria-current={tab === label ? 'page' : undefined} key={label} onClick={() => { setTab(label); setCreating(false); setSearch(''); setError('') }}><Icon size={17} />{label}</button>)}</nav>
     <div className="sidebar-footer"><button onClick={() => setDark(!dark)}>{dark ? 'Light mode' : 'Dark mode'}</button><button disabled={busy} onClick={() => void run(logout)}><LogOut size={16} /> Sign out</button></div></aside>
     <main className="workspace"><header className="workspace-top"><span>Workspace <span className="muted">/</span> {tab}</span><a href="/" target="_blank" rel="noreferrer">Visit site <ArrowUpRight size={16} /></a></header>
-    <div className="workspace-inner"><div className="page-heading"><div><h1>{tab === 'Dashboard' ? 'Overview' : tab}</h1><p>{tab === 'Dashboard' ? 'See what’s published and pick up where you left off.' : tab === 'Settings' ? 'Manage your website identity and appearance.' : tab === 'Plugin Store' ? 'Install and manage bundled extensions.' : tab === 'Database' ? 'Check the database configured for this site.' : `Manage and publish your ${tab.toLowerCase()}.`}</p></div>
+    <div className="workspace-inner"><div className="page-heading"><div><h1>{tab === 'Dashboard' ? 'Overview' : tab}</h1><p>{tab === 'Dashboard' ? 'See what’s published and pick up where you left off.' : tab === 'Settings' ? 'Manage your website identity and appearance.' : tab === 'Plugin Store' ? 'Install and manage bundled extensions.' : tab === 'Database' ? 'Manage the PostgreSQL connection used by plugins.' : `Manage and publish your ${tab.toLowerCase()}.`}</p></div>
     {contentTab && <button className="primary" onClick={() => setCreating(!creating)}><Plus size={17} /> New content</button>}</div>
     {error && <p className="error" role="alert">{error}</p>}
     {tab === 'Plugin Store' ? <PluginStore refresh={refresh} /> : tab === 'Database' ? <DatabaseConnector /> : tab === 'Settings' ? <form className="card settings" onSubmit={e => {

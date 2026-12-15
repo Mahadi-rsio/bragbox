@@ -36,13 +36,15 @@ For one-click deployments from GitHub, create an app-scoped deploy token with `f
 
 Open a page or post in Studio. Select **Edit** on an existing block, or add a block from the palette. Its fields open in the canvas and update the preview as you type. Save a draft to keep the changes private or publish to update the live site.
 
-Open **Plugin Store** to install Announcement Bar or Call to Action. Each adds a block to the builder. Disabling or uninstalling an extension hides its blocks from the published site and keeps their saved values. Reinstall or enable it to show the blocks again. The catalog ships with NovaCMS.
+Open **Plugin Store** to install Announcement Bar, Call to Action, or Contact Form. Each adds a block to the builder. Disabling or uninstalling an extension hides its blocks from the published site and keeps their saved values. Reinstall or enable it to show the blocks again. The catalog ships with NovaCMS.
 
 ## Connect PostgreSQL
 
-Set a server-side connection URL in `DATABASE_URL`. Verify it before starting the CMS with `pnpm db:check`, or use **Database → Test connection** in Studio on a running site. For a private certificate authority, set `PGSSLROOTCERT` to the CA file and omit SSL options from the URL so the server uses that file to verify the connection. On Fly, set `DATABASE_URL` as an app secret.
+For plugins, open **Database** in Studio. Paste a PostgreSQL connection URL, choose **Test connection**, and then **Save connection**. For a remote database, use `sslmode=verify-full` with a trusted certificate. Studio encrypts the saved URL with a key derived from `BETTER_AUTH_SECRET`. Keep that secret stable and keep a secure backup of it with your database backups.
 
-Connecting to a different database opens the site stored there. Use an empty database to start a new site. Existing content is not migrated by changing the connection URL.
+In **Plugin Store**, install **Contact Form**. Installation runs its PostgreSQL migrations before enabling the plugin. The database role needs permission to create tables and indexes in the target database. Add the **Contact Form** block to a page and publish it. New messages appear under **Plugin Store → Contact Form → Open inbox**. Uninstalling the plugin preserves its tables and submissions.
+
+The Studio connection is for plugin data. To choose PostgreSQL for the CMS itself, set `DATABASE_URL` on the server and use `pnpm db:check` before starting. A different CMS database opens the site stored there. Changing the URL does not migrate existing site content.
 
 ## Develop locally
 

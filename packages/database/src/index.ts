@@ -31,6 +31,7 @@ interface Database {
   revision: { contentId: string; version: number; title: string; slug: string; blocks: string; updated: string }
   installation: { id: string }
   plugin: { id: string; active: number }
+  plugin_connection: { id: string; credentials: string }
   // Better Auth owns the migrations for these tables. Bootstrap writes them
   // alongside the site record in a single database transaction.
   user: { id: string; name: string; email: string; emailVerified: boolean | number; createdAt: Date | string; updatedAt: Date | string }
@@ -63,18 +64,25 @@ const plugins: Migration = {
   }
 }
 
-function postgres(url: string) {
+const pluginConnection: Migration = {
+  async up(db) {
+    await db.schema.createTable('plugin_connection').addColumn('id', 'varchar(100)', c => c.primaryKey())
+      .addColumn('credentials', 'text', c => c.notNull()).execute()
+  }
+}
+
+export function postgresDatabase<Schema>(url: string) {
   const caFile = process.env.PGSSLROOTCERT
   const pool = new pg.Pool({
     connectionString: url, max: 8, connectionTimeoutMillis: 5000,
     ssl: caFile ? { ca: readFileSync(caFile, 'utf8'), rejectUnauthorized: true } : undefined
   })
-  return { db: new Kysely<Database>({ dialect: new PostgresDialect({ pool }) }), type: 'postgres' as const }
+  return new Kysely<Schema>({ dialect: new PostgresDialect({ pool }) })
 }
 
 export function connectPostgres(url: string | undefined) {
   if (!url || !/^postgres(?:ql)?:\/\//.test(url)) throw new Error('Set DATABASE_URL to a PostgreSQL connection URL.')
-  return postgres(url)
+  return { db: postgresDatabase<Database>(url), type: 'postgres' as const }
 }
 
 export function connect(url: string | undefined, file: string) {
@@ -107,6 +115,6 @@ export function connect(url: string | undefined, file: string) {
 }
 
 export async function migrate(db: Kysely<Database>) {
-  const result = await new Migrator({ db, provider: { async getMigrations() { return { '001_initial': initial, '002_plugins': plugins } } } }).migrateToLatest()
+  const result = await new Migrator({ db, provider: { async getMigrations() { return { '001_initial': initial, '002_plugins': plugins, '003_plugin_connection': pluginConnection } } } }).migrateToLatest()
   if (result.error) throw result.error
 }
