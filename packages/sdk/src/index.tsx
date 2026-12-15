@@ -6,7 +6,9 @@ type Fields = Record<string, Field>
 export function defineBlock<F extends Fields>(block: {
   name: string; label: string; version: number; fields: F;
   render: (props: { [K in keyof F]: string }) => ReactNode
-}) { return block }
+}) {
+  return { ...block, render: (props: Record<string, string>) => block.render(props as { [K in keyof F]: string }) }
+}
 
 export const blockSchema = z.object({
   id: z.string().uuid(), type: z.string().regex(/^[\w-]+\/[\w-]+$/).max(100),
@@ -50,13 +52,48 @@ export const registry = [
   }, render: ({ question, answer }) => <details><summary>{question}</summary><p>{answer}</p></details> })
 ] as { name: string; label: string; version: number; fields: Fields; render: (props: Record<string, string>) => ReactNode }[]
 
-export function makeBlock(type: string): Block {
-  const entry = registry.find(item => item.name === type)
+export const pluginCatalog = [
+  {
+    id: 'announcement', name: 'Announcement Bar', version: '1.0.0',
+    description: 'Add a notice and an optional link anywhere on a page.',
+    block: defineBlock({
+      name: 'announcement/bar', label: 'Announcement Bar', version: 1,
+      fields: {
+        message: { type: 'text', label: 'Message', default: 'We have something new to share.' },
+        label: { type: 'text', label: 'Link label' },
+        href: { type: 'url', label: 'Link URL' }
+      },
+      render: ({ message, label, href }) => <aside className="site-announcement">{message}{label && safeUrl(href) && <> <a href={safeUrl(href)}>{label}</a></>}</aside>
+    })
+  },
+  {
+    id: 'call-to-action', name: 'Call to Action', version: '1.0.0',
+    description: 'Add a headline, short description, and a button for the next step.',
+    block: defineBlock({
+      name: 'call-to-action/banner', label: 'Call to Action', version: 1,
+      fields: {
+        title: { type: 'text', label: 'Heading', default: 'Ready to get started?' },
+        text: { type: 'textarea', label: 'Description' },
+        label: { type: 'text', label: 'Button label', default: 'Find out more' },
+        href: { type: 'url', label: 'Button URL', default: '/' }
+      },
+      render: ({ title, text, label, href }) => <section className="site-hero"><h2>{title}</h2><p>{text}</p>{label && safeUrl(href) && <a className="site-button" href={safeUrl(href)}>{label}</a>}</section>
+    })
+  }
+] satisfies { id: string; name: string; version: string; description: string; block: (typeof registry)[number] }[]
+
+export function availableBlocks(activePlugins: readonly string[] = []): typeof registry {
+  return [...registry, ...pluginCatalog.filter(plugin => activePlugins.includes(plugin.id)).map(plugin => plugin.block)]
+}
+
+export function makeBlock(type: string, definitions = registry): Block {
+  const entry = definitions.find(item => item.name === type)
   if (!entry) throw new Error('Unknown block')
   return { id: crypto.randomUUID(), type, version: entry.version, props: Object.fromEntries(Object.entries(entry.fields).map(([key, field]) => [key, field.default ?? ''])) }
 }
-export function RenderBlock({ block, editor = false }: { block: Block; editor?: boolean }) {
-  const entry = registry.find(item => item.name === block.type && item.version === block.version)
-  if (!entry) return editor ? <p>Unavailable block · {block.type}</p> : null
-  return <>{entry.render(block.props)}</>
+export function RenderBlock({ block, editor = false, definitions = registry }: { block: Block; editor?: boolean; definitions?: typeof registry }) {
+  const entry = definitions.find(item => item.name === block.type && item.version === block.version)
+  if (!entry) return editor ? <p>Unavailable block · {block.type}. Its saved values are retained.</p> : null
+  const defaults = Object.fromEntries(Object.entries(entry.fields).map(([key, field]) => [key, field.default ?? '']))
+  return <>{entry.render({ ...defaults, ...block.props })}</>
 }

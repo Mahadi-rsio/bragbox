@@ -30,6 +30,7 @@ interface Database {
   content: Content
   revision: { contentId: string; version: number; title: string; slug: string; blocks: string; updated: string }
   installation: { id: string }
+  plugin: { id: string; active: number }
   // Better Auth owns the migrations for these tables. Bootstrap writes them
   // alongside the site record in a single database transaction.
   user: { id: string; name: string; email: string; emailVerified: boolean | number; createdAt: Date | string; updatedAt: Date | string }
@@ -55,11 +56,29 @@ const initial: Migration = {
   }
 }
 
-export function connect(url: string | undefined, file: string) {
-  if (url?.startsWith('postgres://') || url?.startsWith('postgresql://')) {
-    const pool = new pg.Pool({ connectionString: url, max: 8, connectionTimeoutMillis: 5000 })
-    return { db: new Kysely<Database>({ dialect: new PostgresDialect({ pool }) }), type: 'postgres' as const }
+const plugins: Migration = {
+  async up(db) {
+    await db.schema.createTable('plugin').addColumn('id', 'varchar(100)', c => c.primaryKey())
+      .addColumn('active', 'integer', c => c.notNull()).execute()
   }
+}
+
+function postgres(url: string) {
+  const caFile = process.env.PGSSLROOTCERT
+  const pool = new pg.Pool({
+    connectionString: url, max: 8, connectionTimeoutMillis: 5000,
+    ssl: caFile ? { ca: readFileSync(caFile, 'utf8'), rejectUnauthorized: true } : undefined
+  })
+  return { db: new Kysely<Database>({ dialect: new PostgresDialect({ pool }) }), type: 'postgres' as const }
+}
+
+export function connectPostgres(url: string | undefined) {
+  if (!url || !/^postgres(?:ql)?:\/\//.test(url)) throw new Error('Set DATABASE_URL to a PostgreSQL connection URL.')
+  return postgres(url)
+}
+
+export function connect(url: string | undefined, file: string) {
+  if (url && /^postgres(?:ql)?:\/\//.test(url)) return connectPostgres(url)
   if (url?.startsWith('mysql://')) {
     const caFile = process.env.MYSQL_TLS_CA_FILE
     const pool = mysql.createPool({
@@ -88,6 +107,6 @@ export function connect(url: string | undefined, file: string) {
 }
 
 export async function migrate(db: Kysely<Database>) {
-  const result = await new Migrator({ db, provider: { async getMigrations() { return { '001_initial': initial } } } }).migrateToLatest()
+  const result = await new Migrator({ db, provider: { async getMigrations() { return { '001_initial': initial, '002_plugins': plugins } } } }).migrateToLatest()
   if (result.error) throw result.error
 }

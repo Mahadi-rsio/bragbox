@@ -6,12 +6,13 @@ import { betterAuth } from 'better-auth'
 import { hashPassword } from 'better-auth/crypto'
 import { getMigrations } from 'better-auth/db/migration'
 import { Hono } from 'hono'
+import { sql } from 'kysely'
 import { secureHeaders } from 'hono/secure-headers'
 import { bodyLimit } from 'hono/body-limit'
 import { renderToReadableStream } from 'react-dom/server'
 import { z, ZodError } from 'zod'
 import { connect, migrate } from '../../../packages/database/src/index'
-import { documentSchema, makeBlock, RenderBlock } from '../../../packages/sdk/src/index'
+import { availableBlocks, documentSchema, makeBlock, pluginCatalog, RenderBlock } from '../../../packages/sdk/src/index'
 
 const port = Number(process.env.PORT ?? 3000)
 const flyApp = process.env.FLY_APP_NAME
@@ -41,6 +42,7 @@ const draftInput = z.object({
 })
 const byId = (id: string) => db.selectFrom('content').selectAll().where('id', '=', id)
 const siteSettings = () => db.selectFrom('site').selectAll().where('id', '=', 'site').executeTakeFirst()
+const enabledPlugins = async () => (await db.selectFrom('plugin').select('id').where('active', '=', 1).execute()).map(plugin => plugin.id)
 const now = () => new Date().toISOString()
 const equal = (left: string, right: string) => {
   const a = Buffer.from(left)
@@ -116,7 +118,38 @@ app.use('/api/admin/*', async (c, next) => {
 app.get('/api/admin/dashboard', async c => {
   const entries = await db.selectFrom('content').select(['id', 'kind', 'title', 'slug', 'updated', 'liveSlug']).orderBy('updated', 'desc').execute()
   const site = await siteSettings()
-  return c.json({ entries, site: { name: site?.name, description: site?.description, theme: site?.theme } })
+  return c.json({ entries, activePlugins: await enabledPlugins(), site: { name: site?.name, description: site?.description, theme: site?.theme } })
+})
+app.get('/api/admin/plugins', async c => {
+  const installed = await db.selectFrom('plugin').selectAll().execute()
+  return c.json(pluginCatalog.map(({ id, name, version, description, block }) => {
+    const record = installed.find(plugin => plugin.id === id)
+    return { id, name, version, description, block: block.label, installed: !!record, active: record?.active === 1 }
+  }))
+})
+app.put('/api/admin/plugins/:id', async c => {
+  const id = c.req.param('id')
+  if (!pluginCatalog.some(plugin => plugin.id === id)) return c.json({ error: 'Plugin not found.' }, 404)
+  const { action } = z.object({ action: z.enum(['install', 'enable', 'disable', 'uninstall']) }).parse(await c.req.json())
+  if (action === 'install') {
+    try { await db.insertInto('plugin').values({ id, active: 1 }).execute() }
+    catch (error) { if (!conflict(error)) throw error }
+  } else if (action === 'uninstall') {
+    await db.deleteFrom('plugin').where('id', '=', id).execute()
+  } else {
+    const result = await db.updateTable('plugin').set({ active: action === 'enable' ? 1 : 0 }).where('id', '=', id).executeTakeFirst()
+    if (!result.numUpdatedRows && !await db.selectFrom('plugin').select('id').where('id', '=', id).executeTakeFirst()) return c.json({ error: 'Install the plugin first.' }, 409)
+  }
+  return c.json({ ok: true })
+})
+app.get('/api/admin/database', async c => {
+  if (type !== 'postgres') return c.json({ engine: type, postgres: false })
+  try {
+    await sql`select 1`.execute(db)
+    return c.json({ engine: type, postgres: true, connected: true })
+  } catch {
+    return c.json({ error: 'Could not connect to the configured PostgreSQL database.' }, 503)
+  }
 })
 app.put('/api/admin/site', async c => {
   const input = z.object({ name: installationInput.shape.name, description: installationInput.shape.description, theme: themes }).parse(await c.req.json())
@@ -181,12 +214,13 @@ app.get('*', async c => {
   const missing = !archive && !entry && path !== '/'
   const title = entry?.liveTitle ?? (archive ? 'Blog' : missing ? 'Page not found' : site.name)
   const document = entry?.liveBlocks ? documentSchema.parse(JSON.parse(entry.liveBlocks)) : undefined
+  const definitions = document ? availableBlocks(await enabledPlugins()) : undefined
   const stream = await renderToReadableStream(<html lang="en"><head><meta charSet="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title + " · " + site.name}</title><meta name="description" content={site.description} />
     <link rel="canonical" href={new URL(baseURL.origin + path).href} /><link rel="stylesheet" href="/site.css" /></head>
     <body className={`site ${site.theme}`}><header><a href="/">{site.name}</a><nav><a href="/blog">Blog</a>
       {!archive && links.filter(link => link.liveSlug !== 'home' && link.liveSlug !== 'blog').slice(0, 6).map(link => <a key={link.liveSlug} href={`/${link.liveSlug}`}>{link.liveTitle}</a>)}</nav></header>
-      <main>{document ? <>{!document.blocks.some(block => block.type === 'core/hero') && <h1>{title}</h1>}{document.blocks.map(block => <RenderBlock key={block.id} block={block} />)}</>
+      <main>{document ? <>{!document.blocks.some(block => block.type === 'core/hero') && <h1>{title}</h1>}{document.blocks.map(block => <RenderBlock key={block.id} block={block} definitions={definitions} />)}</>
         : <><h1>{title}</h1>{archive ? <ul>{links.map(link => <li key={link.liveSlug}><a href={`/blog/${link.liveSlug}`}>{link.liveTitle}</a></li>)}</ul> : <p>{missing ? 'Check the address or return to the homepage.' : site.description}</p>}</>}</main>
       <footer>{site.name}</footer></body></html>, { signal: AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(5000)]) })
   return new Response(stream, { status: missing ? 404 : 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } })

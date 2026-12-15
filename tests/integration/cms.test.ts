@@ -5,7 +5,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { makeBlock } from '../../packages/sdk/src/index'
+import { availableBlocks, makeBlock } from '../../packages/sdk/src/index'
 
 let server: ChildProcess
 let directory: string
@@ -80,6 +80,17 @@ test('protects first run, preserves live revisions, and persists content through
   expect(login.status).toBe(200)
   cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
   expect((await request('/api/admin/dashboard', 'GET', undefined, true)).status).toBe(200)
+  expect((await request('/api/admin/plugins')).status).toBe(401)
+  expect((await request('/api/admin/database')).status).toBe(401)
+  const postgres = /^postgres(?:ql)?:/.test(process.env.TEST_DATABASE_URL ?? '')
+  const databaseStatus = await (await request('/api/admin/database', 'GET', undefined, true)).json()
+  expect(databaseStatus.postgres).toBe(postgres)
+  if (postgres) expect(databaseStatus.connected).toBe(true)
+  const plugin = '/api/admin/plugins/announcement'
+  expect((await request(plugin, 'PUT', { action: 'install' }, true)).status).toBe(200)
+  const announcement = makeBlock('announcement/bar', availableBlocks(['announcement']))
+  announcement.props.message = 'Published plugin announcement'
+  draft.document.blocks.push(announcement)
   const created = await request('/api/admin/content', 'POST', { kind: 'post', title: 'First Post' }, true)
   expect(created.status).toBe(201)
   const { id } = await created.json()
@@ -88,6 +99,11 @@ test('protects first run, preserves live revisions, and persists content through
   const published = await request(endpoint, 'PUT', { ...draft, version: 1, action: 'publish' }, true)
   expect(published.status).toBe(200)
   expect(await (await request('/blog/first-post')).text()).toContain('First Post')
+  expect(await (await request('/blog/first-post')).text()).toContain('Published plugin announcement')
+  expect((await request(plugin, 'PUT', { action: 'disable' }, true)).status).toBe(200)
+  expect(await (await request('/blog/first-post')).text()).not.toContain('Published plugin announcement')
+  expect((await request(plugin, 'PUT', { action: 'uninstall' }, true)).status).toBe(200)
+  expect((await request(plugin, 'PUT', { action: 'install' }, true)).status).toBe(200)
   const saved = await request(endpoint, 'PUT', { ...draft, title: 'Private change', version: 2, action: 'save' }, true)
   expect(saved.status).toBe(200)
   expect((await request(endpoint, 'PUT', { ...draft, version: 2, action: 'publish' }, true)).status).toBe(409)
@@ -97,6 +113,7 @@ test('protects first run, preserves live revisions, and persists content through
   await stop()
   await start()
   expect(await (await request('/blog/first-post')).text()).toContain('First Post')
+  expect(await (await request('/blog/first-post')).text()).toContain('Published plugin announcement')
   expect((await (await request(endpoint, 'GET', undefined, true)).json()).title).toBe('Private change')
   expect((await request(endpoint, 'PUT', { ...draft, version: 3, action: 'unpublish' }, true)).status).toBe(200)
   expect((await request('/blog/first-post')).status).toBe(404)

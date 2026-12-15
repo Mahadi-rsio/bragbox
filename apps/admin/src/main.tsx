@@ -1,15 +1,15 @@
-import { Component, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { Component, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, Blocks, Check, FileText, GripVertical, LayoutDashboard, LogOut, Plus, Settings, Trash2 } from 'lucide-react'
-import { makeBlock, registry, RenderBlock, type Block, type BlockDocument } from '../../../packages/sdk/src/index'
+import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, Blocks, Check, Database, FileText, GripVertical, LayoutDashboard, LogOut, Plug, Plus, Settings, Trash2 } from 'lucide-react'
+import { availableBlocks, makeBlock, RenderBlock, type Block, type BlockDocument } from '../../../packages/sdk/src/index'
 import type { Content } from '../../../packages/database/src/index'
 import './studio.css'
 
 type Site = { name: string; description: string; theme: string }
 type Entry = Pick<Content, 'id' | 'title' | 'kind' | 'slug' | 'updated' | 'liveSlug'>
-type Dashboard = { entries: Entry[]; site: Site }
+type Dashboard = { entries: Entry[]; site: Site; activePlugins: string[] }
 type Snapshot = Pick<Content, 'version' | 'title' | 'slug' | 'blocks' | 'updated'>
 
 async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
@@ -62,20 +62,86 @@ function EntryGate({ setup, done }: { setup: boolean; done: () => void }) {
     </form></main></div>
 }
 
-function SortableBlock({ block, selected, choose }: { block: Block; selected: boolean; choose: () => void }) {
+type Plugin = { id: string; name: string; version: string; description: string; block: string; installed: boolean; active: boolean }
+type PluginAction = 'install' | 'enable' | 'disable' | 'uninstall'
+
+function PluginStore({ refresh }: { refresh: () => Promise<void> }) {
+  const [plugins, setPlugins] = useState<Plugin[]>([])
+  const [busy, setBusy] = useState(true)
+  const [error, setError] = useState('')
+  const [search, setSearch] = useState('')
+  async function load() { setPlugins(await api<Plugin[]>('admin/plugins')) }
+  async function run(action: () => Promise<void>) {
+    setBusy(true)
+    setError('')
+    try { await action() } catch (e) { setError((e as Error).message) }
+    finally { setBusy(false) }
+  }
+  useEffect(() => { void run(load) }, [])
+  function apply(plugin: Plugin, action: PluginAction) {
+    if ((action === 'disable' || action === 'uninstall') && !confirm('Hide this plugin’s blocks from the published site? Saved block values will be available when you enable it again.')) return
+    void run(async () => {
+      await api('admin/plugins/' + plugin.id, 'PUT', { action })
+      await Promise.all([load(), refresh()])
+    })
+  }
+  const shown = plugins.filter(plugin => `${plugin.name} ${plugin.description}`.toLowerCase().includes(search.toLowerCase()))
+  return <section>
+    <input className="plugin-search" aria-label="Search plugins" placeholder="Search plugins…" value={search} onChange={e => setSearch(e.target.value)} />
+    {error && <p className="error" role="alert">{error} <button onClick={() => void run(load)}>Retry</button></p>}
+    <div className="plugin-grid">{shown.map(plugin => <article className="card extension-card" key={plugin.id}>
+      <div className="plugin-heading"><Plug size={21} /><span className={`badge ${plugin.active ? 'live' : ''}`}>{plugin.active ? 'Active' : plugin.installed ? 'Disabled' : 'Available'}</span></div>
+      <h2>{plugin.name}</h2><p>{plugin.description}</p><small>Version {plugin.version} · {plugin.block} block</small>
+      <div className="actions">
+        {plugin.installed ? <><button disabled={busy} onClick={() => apply(plugin, plugin.active ? 'disable' : 'enable')}>{plugin.active ? 'Disable' : 'Enable'}</button>
+          <button disabled={busy} onClick={() => apply(plugin, 'uninstall')}>Uninstall</button></>
+          : <button className="primary" disabled={busy} onClick={() => apply(plugin, 'install')}>Install</button>}
+      </div>
+    </article>)}</div>
+    {busy && !plugins.length && <p role="status">Loading plugins…</p>}
+    {!busy && !error && !shown.length && <p>No plugins match your search.</p>}
+  </section>
+}
+
+function DatabaseConnector() {
+  const [result, setResult] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function test() {
+    setBusy(true)
+    try {
+      const status = await api<{ engine: string; postgres: boolean; connected?: boolean }>('admin/database')
+      setResult(status.connected ? 'PostgreSQL connection verified.' : `This site currently runs on ${status.engine === 'sqlite' ? 'SQLite' : 'MySQL'}. PostgreSQL is not configured.`)
+    } catch (error) { setResult((error as Error).message) }
+    finally { setBusy(false) }
+  }
+  return <section className="card extension-card database-card"><Database size={22} /><h2>PostgreSQL</h2>
+    <p>Set <code>DATABASE_URL</code> in the server environment to a PostgreSQL connection URL and restart the server. A different database opens a different site.</p>
+    <button className="primary" onClick={() => void test()} disabled={busy}>{busy ? 'Testing…' : 'Test connection'}</button>
+    {result && <p role="status">{result}</p>}
+  </section>
+}
+
+function SortableBlock({ block, label, selected, choose }: { block: Block; label: string; selected: boolean; choose: () => void }) {
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: block.id })
   return <div ref={setNodeRef} className={`tree-row ${selected ? 'selected' : ''}`} style={{ transform: transform ? `translate3d(${transform.x}px,${transform.y}px,0)` : undefined, transition }}>
     <button className="drag" aria-label="Reorder block" {...attributes} {...listeners}><GripVertical size={16} /></button>
-    <button onClick={choose}>{registry.find(entry => entry.name === block.type)?.label ?? block.type}</button>
+    <button onClick={choose}>{label}</button>
   </div>
 }
 
-function Builder({ initial, site, back }: { initial: Content; site: Site; back: () => void }) {
+function Builder({ initial, site, activePlugins, back }: { initial: Content; site: Site; activePlugins: string[]; back: () => void }) {
   const [draft, setDraft] = useState({ title: initial.title, slug: initial.slug, document: JSON.parse(initial.blocks) as BlockDocument })
   const [version, setVersion] = useState(initial.version)
   const [liveSlug, setLiveSlug] = useState(initial.liveSlug)
   const [saved, setSaved] = useState(JSON.stringify(draft))
-  const [selected, choose] = useState('')
+  const [selected, setSelected] = useState('')
+  const editorRef = useRef<HTMLFieldSetElement>(null)
+  const definitions = availableBlocks(activePlugins)
+  const blockLabel = (block: Block) => definitions.find(entry => entry.name === block.type)?.label ?? block.type
+  function choose(id: string) {
+    setSelected(id)
+    if (id) requestAnimationFrame(() => editorRef.current?.querySelector<HTMLElement>('input,textarea')?.focus())
+  }
   const [viewport, setViewport] = useState('desktop')
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
@@ -83,7 +149,7 @@ function Builder({ initial, site, back }: { initial: Content; site: Site; back: 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }))
   const blocks = draft.document.blocks
   const current = blocks.find(block => block.id === selected)
-  const definition = registry.find(block => block.name === current?.type && block.version === current.version)
+  const definition = definitions.find(block => block.name === current?.type && block.version === current.version)
   const dirty = saved !== JSON.stringify(draft)
   useEffect(() => {
     if (!dirty) return
@@ -92,7 +158,7 @@ function Builder({ initial, site, back }: { initial: Content; site: Site; back: 
     return () => window.removeEventListener('beforeunload', prevent)
   }, [dirty])
   function replace(next: Block[]) { setDraft(value => ({ ...value, document: { ...value.document, blocks: next } })) }
-  function append(type: string) { const block = makeBlock(type); replace([...blocks, block]); choose(block.id) }
+  function append(type: string) { const block = makeBlock(type, definitions); replace([...blocks, block]); choose(block.id) }
   function move(delta: number) {
     const index = blocks.findIndex(block => block.id === selected)
     if (index >= 0 && index + delta >= 0 && index + delta < blocks.length) replace(arrayMove(blocks, index, index + delta))
@@ -128,26 +194,39 @@ function Builder({ initial, site, back }: { initial: Content; site: Site; back: 
       <DndContext sensors={sensors} onDragEnd={({ active, over }) => {
         if (over && active.id !== over.id) replace(arrayMove(blocks, blocks.findIndex(block => block.id === active.id), blocks.findIndex(block => block.id === over.id)))
       }}><SortableContext items={blocks.map(block => block.id)} strategy={verticalListSortingStrategy}>
-        {blocks.map(block => <SortableBlock key={block.id} block={block} selected={selected === block.id} choose={() => choose(block.id)} />)}
+        {blocks.map(block => <SortableBlock key={block.id} block={block} label={blockLabel(block)} selected={selected === block.id} choose={() => choose(block.id)} />)}
       </SortableContext></DndContext>
-      <h2>Add a block</h2><div className="palette">{registry.map(block => <button key={block.name} onClick={() => append(block.name)}><Plus size={14} /> {block.label}</button>)}</div>
+      <h2>Add a block</h2><div className="palette">{definitions.map(block => <button key={block.name} onClick={() => append(block.name)}><Plus size={14} /> {block.label}</button>)}</div>
     </aside><main className="stage"><div className="viewport" aria-label="Preview width">{['desktop', 'tablet', 'mobile'].map(size =>
       <button key={size} aria-pressed={viewport === size} onClick={() => setViewport(size)}>{size}</button>)}</div>
       <div className={`canvas site ${site.theme} ${viewport}`}><header><span>{site.name}</span></header><main>
         {!blocks.some(block => block.type === 'core/hero') && <h1>{draft.title}</h1>}
-        {blocks.map(block => <div key={block.id} className={`canvas-block ${selected === block.id ? 'selected' : ''}`}><button className="select-block" onClick={() => choose(block.id)}>Select {registry.find(item => item.name === block.type)?.label ?? 'block'}</button><RenderBlock block={block} editor /></div>)}
+        {blocks.map(block => <div key={block.id} className={`canvas-block ${selected === block.id ? 'selected' : ''}`}>
+          <button className="select-block" aria-expanded={selected === block.id} onClick={() => choose(selected === block.id ? '' : block.id)}>Edit {blockLabel(block)}</button>
+          <div className="block-preview" inert><RenderBlock block={block} editor definitions={definitions} /></div>
+          {selected === block.id && <fieldset ref={editorRef} className="inline-fields">
+            <legend>{blockLabel(block)} settings</legend>
+            {Object.keys(definition?.fields ?? {}).length === 0 && <p>{definition ? 'This block has no editable values.' : 'Enable the plugin to edit the saved values.'}</p>}
+            {Object.entries(definition?.fields ?? {}).map(([key, field]) => {
+              const value = block.props[key] ?? field.default ?? ''
+              function change(next: string) {
+                setStatus('')
+                setDraft(draft => ({ ...draft, document: { ...draft.document, blocks: draft.document.blocks.map(item =>
+                  item.id === block.id ? { ...item, props: { ...item.props, [key]: next } } : item) } }))
+              }
+              return <label key={key}><span>{field.label}</span>{field.type === 'textarea'
+                ? <textarea value={value} onChange={e => change(e.target.value)} rows={3} maxLength={8000} />
+                : <input value={value} onChange={e => change(e.target.value)} maxLength={8000} />}</label>
+            })}
+          </fieldset>}
+        </div>)}
         {!blocks.length && <p className="muted">Add a block to start building this page.</p>}
       </main><footer>{site.name}</footer></div></main>
     <aside className="panel properties"><h2>{definition?.label ?? 'Entry settings'}</h2>
       {current && <><div className="actions"><button aria-label="Move up" onClick={() => move(-1)}><ArrowUp size={16} /></button><button aria-label="Move down" onClick={() => move(1)}><ArrowDown size={16} /></button>
       <button onClick={() => { const copy = { ...current, id: crypto.randomUUID() }; replace([...blocks, copy]); choose(copy.id) }}>Duplicate</button>
-      <button aria-label="Delete block" onClick={() => { replace(blocks.filter(block => block.id !== selected)); choose('') }}><Trash2 size={16} /></button></div>
-      {Object.entries(definition?.fields ?? {}).map(([key, field]) => {
-        const change = (value: string) => replace(blocks.map(block => block.id === selected ? { ...block, props: { ...block.props, [key]: value } } : block))
-        return <label key={key}>{field.label}{field.type === 'textarea' ? <textarea value={current.props[key] ?? ''} onChange={event => change(event.target.value)} rows={4} /> :
-          <input value={current.props[key] ?? ''} onChange={event => change(event.target.value)} />}</label>
-      })}<hr /></>}
-      <label>Title<input value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label>
+      <button aria-label="Delete block" onClick={() => { replace(blocks.filter(block => block.id !== selected)); choose('') }}><Trash2 size={16} /></button></div><hr /></>}
+      <label>Entry title<input value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label>
       <label>Slug<input value={draft.slug} onChange={e => setDraft({ ...draft, slug: e.target.value })} /></label>
       <div className="actions"><button onClick={() => void showHistory()}>Revisions</button>{liveSlug && <button disabled={busy} onClick={() => void save('unpublish')}>Unpublish</button>}</div>
       {history && <div className="revisions">{history.length === 0 && <p>No saved revisions yet.</p>}{history.map(item => <button key={item.version} onClick={() => {
@@ -178,16 +257,17 @@ function Studio({ data, refresh, logout }: { data: Dashboard; refresh: () => Pro
     try { await action() } catch (e) { setError((e as Error).message) }
     finally { setBusy(false) }
   }
-  if (entry) return <Builder initial={entry} site={site} back={() => { setEntry(undefined); void run(refresh) }} />
-  const nav = [{ label: 'Dashboard', icon: LayoutDashboard }, { label: 'Pages', icon: FileText }, { label: 'Posts', icon: FileText }, { label: 'Settings', icon: Settings }]
+  if (entry) return <Builder initial={entry} site={site} activePlugins={data.activePlugins} back={() => { setEntry(undefined); void run(refresh) }} />
+  const nav = [{ label: 'Dashboard', icon: LayoutDashboard }, { label: 'Pages', icon: FileText }, { label: 'Posts', icon: FileText }, { label: 'Plugin Store', icon: Plug }, { label: 'Database', icon: Database }, { label: 'Settings', icon: Settings }]
+  const contentTab = ['Dashboard', 'Pages', 'Posts'].includes(tab)
   return <div className="shell"><aside className="sidebar"><Brand /><div className="site-switch"><span>{site.name[0]?.toUpperCase()}</span><div>{site.name}<small>Website workspace</small></div></div>
     <nav>{nav.map(({ label, icon: Icon }) => <button aria-current={tab === label ? 'page' : undefined} key={label} onClick={() => { setTab(label); setCreating(false); setSearch(''); setError('') }}><Icon size={17} />{label}</button>)}</nav>
     <div className="sidebar-footer"><button onClick={() => setDark(!dark)}>{dark ? 'Light mode' : 'Dark mode'}</button><button disabled={busy} onClick={() => void run(logout)}><LogOut size={16} /> Sign out</button></div></aside>
     <main className="workspace"><header className="workspace-top"><span>Workspace <span className="muted">/</span> {tab}</span><a href="/" target="_blank" rel="noreferrer">Visit site <ArrowUpRight size={16} /></a></header>
-    <div className="workspace-inner"><div className="page-heading"><div><h1>{tab === 'Dashboard' ? 'Overview' : tab}</h1><p>{tab === 'Dashboard' ? 'See what’s published and pick up where you left off.' : tab === 'Settings' ? 'Manage your website identity and appearance.' : `Manage and publish your ${tab.toLowerCase()}.`}</p></div>
-    {tab !== 'Settings' && <button className="primary" onClick={() => setCreating(!creating)}><Plus size={17} /> New content</button>}</div>
+    <div className="workspace-inner"><div className="page-heading"><div><h1>{tab === 'Dashboard' ? 'Overview' : tab}</h1><p>{tab === 'Dashboard' ? 'See what’s published and pick up where you left off.' : tab === 'Settings' ? 'Manage your website identity and appearance.' : tab === 'Plugin Store' ? 'Install and manage bundled extensions.' : tab === 'Database' ? 'Check the database configured for this site.' : `Manage and publish your ${tab.toLowerCase()}.`}</p></div>
+    {contentTab && <button className="primary" onClick={() => setCreating(!creating)}><Plus size={17} /> New content</button>}</div>
     {error && <p className="error" role="alert">{error}</p>}
-    {tab === 'Settings' ? <form className="card settings" onSubmit={e => {
+    {tab === 'Plugin Store' ? <PluginStore refresh={refresh} /> : tab === 'Database' ? <DatabaseConnector /> : tab === 'Settings' ? <form className="card settings" onSubmit={e => {
       e.preventDefault(); const input = Object.fromEntries(new FormData(e.currentTarget))
       void run(async () => { await api('admin/site', 'PUT', input); await refresh() })
     }}><label>Website name<input name="name" required defaultValue={site.name} /></label><label>Description<textarea name="description" defaultValue={site.description} /></label>

@@ -10,3 +10,4 @@
 .site-hero span{color:var(--cms-primary);font-size:.75rem;font-weight:750;letter-spacing:.14em}.site-hero p{max-width:64ch}.site-copy{white-space:pre-wrap}
 .site-image{max-width:100%;height:auto;border-radius:var(--cms-radius)}.site .site-button{display:inline-block;padding:9px 17px;border-radius:var(--cms-radius);background:var(--cms-primary);color:white;text-decoration:none}
 .site blockquote{border-inline-start:3px solid var(--cms-primary);margin-inline:0;padding-inline:20px}.site blockquote footer{font-size:.9rem}.site details{padding:14px 0;border-top:1px solid var(--cms-border)}.site summary{cursor:pointer}.site hr{border:0;border-top:1px solid var(--cms-border)}
+.site-announcement{padding:14px 18px;margin-block:12px;background:color-mix(in srgb,var(--cms-primary) 12%,var(--cms-background));border:1px solid var(--cms-border);border-radius:var(--cms-radius);font-weight:600}
