@@ -1,0 +1,64 @@
+{
+  "id": "business-hours",
+  "version": "1.0.0",
+  "name": "Business Hours",
+  "description": "Show your weekly opening hours with an optional timezone and holiday note.",
+  "format": 2,
+  "blocks": [
+    {
+      "name": "business-hours/schedule",
+      "label": "Business Hours",
+      "version": 1,
+      "fields": {
+        "title": {
+          "type": "text",
+          "label": "Heading",
+          "default": "Opening hours"
+        },
+        "Monday": {
+          "type": "text",
+          "label": "Monday",
+          "default": "9:00 AM – 5:00 PM"
+        },
+        "Tuesday": {
+          "type": "text",
+          "label": "Tuesday",
+          "default": "9:00 AM – 5:00 PM"
+        },
+        "Wednesday": {
+          "type": "text",
+          "label": "Wednesday",
+          "default": "9:00 AM – 5:00 PM"
+        },
+        "Thursday": {
+          "type": "text",
+          "label": "Thursday",
+          "default": "9:00 AM – 5:00 PM"
+        },
+        "Friday": {
+          "type": "text",
+          "label": "Friday",
+          "default": "9:00 AM – 5:00 PM"
+        },
+        "Saturday": {
+          "type": "text",
+          "label": "Saturday",
+          "default": "Closed"
+        },
+        "Sunday": {
+          "type": "text",
+          "label": "Sunday",
+          "default": "Closed"
+        },
+        "timezone": {
+          "type": "text",
+          "label": "Timezone"
+        },
+        "note": {
+          "type": "textarea",
+          "label": "Holiday or appointment note"
+        }
+      }
+    }
+  ]
+}

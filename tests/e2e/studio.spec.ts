@@ -29,6 +29,9 @@ test('set up Studio, create a page in the builder, and publish it', async ({ pag
   await announcement.getByRole('button', { name: 'Install', exact: true }).click()
   await expect(announcement.getByText('Active', { exact: true })).toBeVisible()
   if (process.env.PLUGIN_REGISTRY_URL) {
+    await expect(announcement.getByText(/R2/)).toBeVisible()
+    const dashboard = await (await page.request.get('/api/admin/dashboard')).json()
+    expect(dashboard.remotePackages.map((pkg: { id: string }) => pkg.id)).toEqual(expect.arrayContaining(['nova-core', 'announcement']))
     const panel = page.getByRole('article').filter({ hasText: 'Content Panel' })
     await panel.getByRole('button', { name: 'Install', exact: true }).click()
     await expect(panel.getByText('Active', { exact: true })).toBeVisible()

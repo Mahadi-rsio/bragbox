@@ -236,14 +236,16 @@ export const pluginCatalog = [
 ] satisfies { id: string; name: string; version: string; description: string; requiresPostgres?: boolean; block: (typeof registry)[number] }[]
 
 export const remotePluginId = z.string().regex(/^r2-[a-z0-9]+(?:-[a-z0-9]+)*$/).max(60)
+export const coreReleaseId = 'nova-core'
 export const remoteRelease = z.object({
-  id: remotePluginId,
+  id: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(60),
   version: z.string().regex(/^\d+\.\d+\.\d+$/).max(30),
   name: z.string().min(1).max(80),
   description: z.string().min(1).max(300)
 })
 const remoteField = z.object({ label: z.string().min(1).max(60), default: z.string().max(1000) }).strict()
-export const remotePackageSchema = remoteRelease.extend({
+const panelPackage = remoteRelease.extend({
+  id: remotePluginId,
   format: z.literal(1),
   block: z.object({
     layout: z.literal('panel'),
@@ -253,9 +255,41 @@ export const remotePackageSchema = remoteRelease.extend({
     href: remoteField
   }).strict()
 }).strict()
+const nativePackage = remoteRelease.extend({
+  format: z.literal(2),
+  blocks: z.array(z.object({
+    name: z.string().max(100),
+    label: z.string().min(1).max(80),
+    version: z.number().int().positive(),
+    fields: z.record(z.string().max(60), z.object({
+      type: z.enum(['text', 'textarea', 'url']),
+      label: z.string().min(1).max(80),
+      default: z.string().max(8000).optional()
+    }).strict())
+  }).strict()).min(1).max(16)
+}).strict()
+
+export const remotePackageSchema = z.discriminatedUnion('format', [panelPackage, nativePackage])
 export type RemotePackage = z.infer<typeof remotePackageSchema>
 
-function remoteBlock(plugin: RemotePackage) {
+export function nativeDefinitions(id: string) {
+  const plugin = pluginCatalog.find(item => item.id === id)
+  return id === coreReleaseId ? registry : plugin ? [plugin.block] : []
+}
+
+export function compatiblePackage(pkg: RemotePackage) {
+  if (pkg.format === 1) return true
+  const expected = nativeDefinitions(pkg.id)
+  return pkg.blocks.length === expected.length && expected.every(definition => {
+    const matches = pkg.blocks.filter(block => block.name === definition.name && block.version === definition.version)
+    if (matches.length !== 1) return false
+    const fields = matches[0].fields
+    return Object.keys(fields).length === Object.keys(definition.fields).length
+      && Object.entries(definition.fields).every(([key, field]) => fields[key]?.type === field.type)
+  })
+}
+
+function remoteBlock(plugin: z.infer<typeof panelPackage>) {
   const { title, description, label, href } = plugin.block
   return defineBlock({
     name: `${plugin.id}/panel`, label: plugin.name, version: 1,
@@ -274,7 +308,15 @@ function remoteBlock(plugin: RemotePackage) {
 }
 
 export function availableBlocks(activePlugins: readonly string[] = [], remotePackages: readonly RemotePackage[] = []): typeof registry {
-  return [...registry, ...pluginCatalog.filter(plugin => activePlugins.includes(plugin.id)).map(plugin => plugin.block), ...remotePackages.map(remoteBlock)]
+  const definitions = [...registry, ...pluginCatalog.filter(plugin => activePlugins.includes(plugin.id)).map(plugin => plugin.block)]
+  const downloaded = remotePackages.flatMap(pkg => pkg.format === 2 ? pkg.blocks : [])
+  return [
+    ...definitions.map(definition => {
+      const block = downloaded.find(item => item.name === definition.name && item.version === definition.version)
+      return block ? { ...definition, label: block.label, fields: block.fields } : definition
+    }),
+    ...remotePackages.flatMap(pkg => pkg.format === 1 ? [remoteBlock(pkg)] : [])
+  ]
 }
 
 export function makeBlock(type: string, definitions = registry): Block {

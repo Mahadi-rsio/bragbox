@@ -21,6 +21,8 @@ See the [plugin authoring guide](docs/plugin-development.md) and [deployment ins
 
 - [x] R2 catalog and install flow for declarative panel blocks, with SHA-256 verification and durable local storage.
 
+- [x] Versioned R2 releases for every current plugin and core block definition. Existing installations are backfilled on startup.
+
 ## Planned
 
 - [ ] Expand the R2 release format with more block layouts, version upgrades, and trusted executable plugins with migrations and rollback.

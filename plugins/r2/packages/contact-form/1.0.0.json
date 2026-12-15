@@ -1,0 +1,26 @@
+{
+  "id": "contact-form",
+  "version": "1.0.0",
+  "name": "Contact Form",
+  "description": "Collect visitor messages in a PostgreSQL-backed inbox.",
+  "format": 2,
+  "blocks": [
+    {
+      "name": "contact-form/form",
+      "label": "Contact Form",
+      "version": 1,
+      "fields": {
+        "title": {
+          "type": "text",
+          "label": "Heading",
+          "default": "Get in touch"
+        },
+        "button": {
+          "type": "text",
+          "label": "Button label",
+          "default": "Send message"
+        }
+      }
+    }
+  ]
+}

@@ -16,8 +16,8 @@ import { connect, migrate } from '../../../packages/database/src/index'
 import { connectionEncryption, connectionInput, testConnection } from './plugin-connection'
 import { visitorPluginIds, visitorStorage } from '../../../plugins/visitor-forms/server'
 import { contactStorage } from '../../../plugins/contact-form/server'
-import { downloadPlugin, registryCatalog } from './plugin-registry'
-import { remotePluginId, type RemotePackage, availableBlocks, documentSchema, makeBlock, pluginCatalog, Layout, RenderBlock } from '../../../packages/sdk/src/index'
+import { downloadPlugin, registryCatalog, registryConfigured } from './plugin-registry'
+import { coreReleaseId, remotePluginId, type RemotePackage, availableBlocks, documentSchema, makeBlock, pluginCatalog, Layout, RenderBlock } from '../../../packages/sdk/src/index'
 
 const port = Number(process.env.PORT ?? 3000)
 const flyApp = process.env.FLY_APP_NAME
@@ -48,10 +48,33 @@ const draftInput = z.object({
 })
 const byId = (id: string) => db.selectFrom('content').selectAll().where('id', '=', id)
 const siteSettings = () => db.selectFrom('site').selectAll().where('id', '=', 'site').executeTakeFirst()
-const enabledPlugins = async () => (await db.selectFrom('plugin').select('id').where('active', '=', 1).execute()).map(plugin => plugin.id)
+const enabledPlugins = async () => (await db.selectFrom('plugin').select('id').where('active', '=', 1).where('id', '!=', coreReleaseId).execute()).map(plugin => plugin.id)
 async function activePackages() {
   const rows = await db.selectFrom('plugin').select('package').where('active', '=', 1).where('package', 'is not', null).execute()
   return rows.map(row => JSON.parse(row.package!) as RemotePackage)
+}
+async function syncBundledPackages() {
+  if (!registryConfigured) return
+  const catalog = await registryCatalog()
+  const rows = await db.selectFrom('plugin').select(['id', 'package']).execute()
+  const syncing = [coreReleaseId, ...rows.filter(row => !row.package && !remotePluginId.safeParse(row.id).success).map(row => row.id)]
+  const results = await Promise.allSettled(syncing.map(async id => {
+    const previous = rows.find(row => row.id === id)
+    const current = previous?.package ? JSON.parse(previous.package) as RemotePackage : undefined
+    const release = catalog.find(item => item.id === id)
+    if (!release || current?.version === release.version) return
+    const pkg = await downloadPlugin(id, catalog)
+    if (!pkg || pkg.format !== 2) return
+    const values = { package: JSON.stringify(pkg) }
+    if (previous) {
+      let update = db.updateTable('plugin').set(values).where('id', '=', id)
+      update = previous.package === null ? update.where('package', 'is', null) : update.where('package', '=', previous.package)
+      await update.execute()
+    } else {
+      await db.insertInto('plugin').values({ id, active: 1, ...values }).execute()
+    }
+  }))
+  if (results.some(result => result.status === 'rejected')) console.warn('Some R2 block packages could not be synchronized.')
 }
 const storedConnection = () => db.selectFrom('plugin_connection').select('credentials').where('id', '=', 'postgres').executeTakeFirst()
 async function withStorage<S extends { close: () => Promise<void> }, T>(connect: (url: string) => S, action: (storage: S) => Promise<T>) {
@@ -108,6 +131,7 @@ app.post('/api/install', async c => {
   const owner = randomUUID()
   const password = await hashPassword(data.password)
   const timestamp = type === 'sqlite' ? now() : new Date()
+  const definitions = data.demo ? availableBlocks([], await activePackages()) : undefined
   try {
     await db.transaction().execute(async tx => {
       await tx.insertInto('installation').values({ id: 'site' }).execute()
@@ -117,7 +141,7 @@ app.post('/api/install', async c => {
         userId: owner, password, createdAt: timestamp, updatedAt: timestamp }).execute()
       await tx.insertInto('site').values({ id: 'site', name: data.name, description: data.description, theme: data.theme, owner }).execute()
       if (data.demo) {
-        const doc = JSON.stringify({ schemaVersion: 1, blocks: [makeBlock('core/hero'), makeBlock('core/paragraph')] })
+        const doc = JSON.stringify({ schemaVersion: 1, blocks: [makeBlock('core/hero', definitions), makeBlock('core/paragraph', definitions)] })
         await tx.insertInto('content').values({ id: randomUUID(), kind: 'page', title: 'Home', slug: 'home', blocks: doc, version: 1, updated: now(), liveSlug: 'home', liveTitle: 'Home', liveBlocks: doc }).execute()
       }
     })
@@ -147,16 +171,19 @@ app.get('/api/admin/dashboard', async c => {
 })
 app.get('/api/admin/plugins', async c => {
   const installed = await db.selectFrom('plugin').selectAll().execute()
+  const releases = await registryCatalog().catch(() => [])
   const bundled = pluginCatalog.map(({ id, name, version, description, requiresPostgres, block }) => {
     const record = installed.find(plugin => plugin.id === id)
-    return { id, name, version, description, requiresPostgres, block: block.label, installed: !!record, active: record?.active === 1 }
+    const release = record?.package ? JSON.parse(record.package) as RemotePackage : releases.find(item => item.id === id)
+    return { id, name: release?.name ?? name, version: release?.version ?? version, description: release?.description ?? description,
+      requiresPostgres, block: block.label, installed: !!record, active: record?.active === 1, source: release ? 'R2' : undefined }
   })
-  const remote = new Map((await registryCatalog().catch(() => [])).map(release => [release.id, {
+  const remote = new Map(releases.filter(item => remotePluginId.safeParse(item.id).success).map(release => [release.id, {
     id: release.id, name: release.name, version: release.version, description: release.description,
     block: release.name, installed: false, active: false, source: 'R2'
   }]))
   for (const row of installed) {
-    if (!row.package) continue
+    if (!row.package || !remotePluginId.safeParse(row.id).success) continue
     const { id, name, version, description } = JSON.parse(row.package) as RemotePackage
     remote.set(id, { id, name, version, description, block: name, installed: true, active: row.active === 1, source: 'R2' })
   }
@@ -168,6 +195,15 @@ app.put('/api/admin/plugins/:id', async c => {
   const remote = remotePluginId.safeParse(id).success
   if (!plugin && !remote) return c.json({ error: 'Plugin not found.' }, 404)
   const { action } = z.object({ action: z.enum(['install', 'enable', 'disable', 'uninstall']) }).parse(await c.req.json())
+  let serialized: string | null = null
+  if (action === 'install' && (remote || registryConfigured)) {
+    if (await db.selectFrom('plugin').select('id').where('id', '=', id).executeTakeFirst()) return c.json({ ok: true })
+    try {
+      const pkg = await downloadPlugin(id)
+      if (!pkg) return c.json({ error: 'Plugin not found in the R2 catalog.' }, 404)
+      serialized = JSON.stringify(pkg)
+    } catch { return c.json({ error: 'The R2 package could not be downloaded or verified.' }, 502) }
+  }
   if (plugin?.requiresPostgres && (action === 'install' || action === 'enable')) {
     if (!await storedConnection()) return c.json({ error: `Add a PostgreSQL connection in Database before installing ${plugin.name}.` }, 409)
     const visitorId = visitorPluginIds.find(value => value === id)
@@ -176,15 +212,6 @@ app.put('/api/admin/plugins/:id', async c => {
     catch { return c.json({ error: `${plugin.name} migrations failed. Check PostgreSQL connectivity and permission to create tables and indexes.` }, 503) }
   }
   if (action === 'install') {
-    let serialized: string | null = null
-    if (remote) {
-      if (await db.selectFrom('plugin').select('id').where('id', '=', id).executeTakeFirst()) return c.json({ ok: true })
-      try {
-        const pkg = await downloadPlugin(id)
-        if (!pkg) return c.json({ error: 'Plugin not found in the R2 catalog.' }, 404)
-        serialized = JSON.stringify(pkg)
-      } catch { return c.json({ error: 'The R2 package could not be downloaded or verified.' }, 502) }
-    }
     try { await db.insertInto('plugin').values({ id, active: 1, package: serialized }).execute() }
     catch (error) { if (!conflict(error)) throw error }
   } else if (action === 'uninstall') {
@@ -352,4 +379,5 @@ app.get('*', async c => {
       <footer>{site.name}</footer></body></html>, { signal: AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(5000)]) })
   return new Response(stream, { status: missing ? 404 : 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } })
 })
+await syncBundledPackages().catch(() => console.warn('R2 block catalog is unavailable. Using saved definitions.'))
 serve({ fetch: app.fetch, port, hostname: '0.0.0.0' })

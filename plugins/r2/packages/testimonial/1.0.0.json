@@ -1,0 +1,37 @@
+{
+  "id": "testimonial",
+  "version": "1.0.0",
+  "name": "Testimonial",
+  "description": "Display a customer quote with a name, role, and optional portrait.",
+  "format": 2,
+  "blocks": [
+    {
+      "name": "testimonial/quote",
+      "label": "Testimonial",
+      "version": 1,
+      "fields": {
+        "quote": {
+          "type": "textarea",
+          "label": "Customer quote",
+          "default": "Add an approved customer quote."
+        },
+        "name": {
+          "type": "text",
+          "label": "Customer name"
+        },
+        "role": {
+          "type": "text",
+          "label": "Role or company"
+        },
+        "portrait": {
+          "type": "url",
+          "label": "Portrait URL"
+        },
+        "portraitAlt": {
+          "type": "text",
+          "label": "Portrait alternative text"
+        }
+      }
+    }
+  ]
+}

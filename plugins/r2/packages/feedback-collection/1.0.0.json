@@ -1,0 +1,31 @@
+{
+  "id": "feedback-collection",
+  "version": "1.0.0",
+  "name": "Feedback Collection",
+  "description": "Collect anonymous ratings and comments in a private feedback inbox.",
+  "format": 2,
+  "blocks": [
+    {
+      "name": "feedback-collection/form",
+      "label": "Feedback Collection",
+      "version": 1,
+      "fields": {
+        "title": {
+          "type": "text",
+          "label": "Heading",
+          "default": "How did we do?"
+        },
+        "question": {
+          "type": "text",
+          "label": "Rating question",
+          "default": "How would you rate your experience?"
+        },
+        "button": {
+          "type": "text",
+          "label": "Button label",
+          "default": "Send feedback"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "id": "newsletter-signup",
+  "version": "1.0.0",
+  "name": "Newsletter Signup",
+  "description": "Collect opt-in email addresses and view subscribers in Studio.",
+  "format": 2,
+  "blocks": [
+    {
+      "name": "newsletter-signup/form",
+      "label": "Newsletter Signup",
+      "version": 1,
+      "fields": {
+        "title": {
+          "type": "text",
+          "label": "Heading",
+          "default": "Join our newsletter"
+        },
+        "description": {
+          "type": "textarea",
+          "label": "Description"
+        },
+        "consent": {
+          "type": "text",
+          "label": "Consent text",
+          "default": "I agree to receive the newsletter."
+        },
+        "button": {
+          "type": "text",
+          "label": "Button label",
+          "default": "Subscribe"
+        }
+      }
+    }
+  ]
+}

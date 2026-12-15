@@ -1,0 +1,29 @@
+{
+  "id": "announcement",
+  "version": "1.0.0",
+  "name": "Announcement Bar",
+  "description": "Add a notice and an optional link anywhere on a page.",
+  "format": 2,
+  "blocks": [
+    {
+      "name": "announcement/bar",
+      "label": "Announcement Bar",
+      "version": 1,
+      "fields": {
+        "message": {
+          "type": "text",
+          "label": "Message",
+          "default": "We have something new to share."
+        },
+        "label": {
+          "type": "text",
+          "label": "Link label"
+        },
+        "href": {
+          "type": "url",
+          "label": "Link URL"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,126 @@
+{
+  "id": "nova-core",
+  "version": "1.0.0",
+  "name": "Core blocks",
+  "description": "The standard set of built-in Bragbox blocks.",
+  "format": 2,
+  "blocks": [
+    {
+      "name": "core/hero",
+      "label": "Hero",
+      "version": 1,
+      "fields": {
+        "eyebrow": {
+          "type": "text",
+          "label": "Eyebrow",
+          "default": "WELCOME"
+        },
+        "title": {
+          "type": "text",
+          "label": "Title",
+          "default": "Make something worth sharing."
+        },
+        "description": {
+          "type": "textarea",
+          "label": "Description",
+          "default": "A place to introduce your website."
+        }
+      }
+    },
+    {
+      "name": "core/heading",
+      "label": "Heading",
+      "version": 1,
+      "fields": {
+        "text": {
+          "type": "text",
+          "label": "Content",
+          "default": "Your heading"
+        }
+      }
+    },
+    {
+      "name": "core/paragraph",
+      "label": "Paragraph",
+      "version": 1,
+      "fields": {
+        "text": {
+          "type": "textarea",
+          "label": "Content",
+          "default": "Tell your story here."
+        }
+      }
+    },
+    {
+      "name": "core/image",
+      "label": "Image",
+      "version": 1,
+      "fields": {
+        "src": {
+          "type": "url",
+          "label": "Image URL"
+        },
+        "alt": {
+          "type": "text",
+          "label": "Alternative text"
+        }
+      }
+    },
+    {
+      "name": "core/button",
+      "label": "Button",
+      "version": 1,
+      "fields": {
+        "text": {
+          "type": "text",
+          "label": "Label",
+          "default": "Learn more"
+        },
+        "href": {
+          "type": "url",
+          "label": "Destination",
+          "default": "/"
+        }
+      }
+    },
+    {
+      "name": "core/quote",
+      "label": "Quote",
+      "version": 1,
+      "fields": {
+        "text": {
+          "type": "textarea",
+          "label": "Quotation",
+          "default": "Make every word count."
+        },
+        "citation": {
+          "type": "text",
+          "label": "Attribution"
+        }
+      }
+    },
+    {
+      "name": "core/divider",
+      "label": "Divider",
+      "version": 1,
+      "fields": {}
+    },
+    {
+      "name": "core/faq",
+      "label": "FAQ",
+      "version": 1,
+      "fields": {
+        "question": {
+          "type": "text",
+          "label": "Question",
+          "default": "What should visitors know?"
+        },
+        "answer": {
+          "type": "textarea",
+          "label": "Answer",
+          "default": "Add an answer here."
+        }
+      }
+    }
+  ]
+}
