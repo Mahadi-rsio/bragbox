@@ -71,3 +71,8 @@ pnpm test:e2e
 Set `TEST_DATABASE_URL` to run the integration suite against a **fresh disposable database**. The suite performs real installations and writes content. Run `pnpm build` before the browser test.
 
 See [architecture and release scope](docs/architecture.md) for package boundaries, extension points, and current limits. Licensed under Apache-2.0.
+
+## Contributor guides
+
+- [Develop a plugin](docs/plugin-development.md)
+- [Current features and backlog](todo.md)
