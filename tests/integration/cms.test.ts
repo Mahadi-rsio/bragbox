@@ -5,6 +5,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { connectionInput } from '../../apps/server/src/plugin-connection'
 import { availableBlocks, makeBlock } from '../../packages/sdk/src/index'
 
 let server: ChildProcess
@@ -123,3 +124,10 @@ test('protects first run, preserves live revisions, and persists content through
   expect((await request('/api/auth/sign-out', 'POST', {}, true)).status).toBe(200)
   expect((await request('/api/admin/dashboard', 'GET', undefined, true)).status).toBe(401)
 }, 25_000)
+
+test('accepts Neon connection options without allowing unsafe query options', () => {
+  const url = 'postgresql://user:example@ep-example.neon.tech/neondb?sslmode=require&channel_binding=require'
+  expect(connectionInput.safeParse({ url }).success).toBe(true)
+  expect(connectionInput.safeParse({ url: url + '&sslkey=/private-key' }).success).toBe(false)
+  expect(connectionInput.safeParse({ url: url.replace('sslmode=require', 'sslmode=disable') }).success).toBe(false)
+})

@@ -40,7 +40,7 @@ Open **Plugin Store** to install Announcement Bar, Call to Action, or Contact Fo
 
 ## Connect PostgreSQL
 
-For plugins, open **Database** in Studio. Paste a PostgreSQL connection URL, choose **Test connection**, and then **Save connection**. For a remote database, use `sslmode=verify-full` with a trusted certificate. Studio encrypts the saved URL with a key derived from `BETTER_AUTH_SECRET`. Keep that secret stable and keep a secure backup of it with your database backups.
+For plugins, open **Database** in Studio. Paste a PostgreSQL connection URL, choose **Test connection**, and then **Save connection**. For a remote database, use `sslmode=verify-full` with a trusted certificate. Neon URLs with `sslmode=require&channel_binding=require` can be pasted directly. NovaCMS verifies TLS and enables SCRAM channel binding when the server offers it. Studio encrypts the saved URL with a key derived from `BETTER_AUTH_SECRET`. Keep that secret stable and keep a secure backup of it with your database backups.
 
 In **Plugin Store**, install **Contact Form**. Installation runs its PostgreSQL migrations before enabling the plugin. The database role needs permission to create tables and indexes in the target database. Add the **Contact Form** block to a page and publish it. New messages appear under **Plugin Store → Contact Form → Open inbox**. Uninstalling the plugin preserves its tables and submissions.
 

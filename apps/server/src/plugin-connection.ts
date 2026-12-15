@@ -10,12 +10,15 @@ export const connectionInput = z.object({
       return ['postgres:', 'postgresql:'].includes(url.protocol)
         && !!url.hostname && !!url.username && url.pathname.length > 1 && !url.hash
         && [...url.searchParams].every(([key, value]) =>
-          key === 'sslmode' && ['disable', 'require', 'verify-ca', 'verify-full'].includes(value))
+          (key === 'sslmode' && ['disable', 'require', 'verify-ca', 'verify-full'].includes(value))
+          || (key === 'channel_binding' && ['disable', 'prefer', 'require'].includes(value)))
         && url.searchParams.getAll('sslmode').length <= 1
+        && url.searchParams.getAll('channel_binding').length <= 1
+        && !(url.searchParams.get('channel_binding') === 'require' && url.searchParams.get('sslmode') === 'disable')
     } catch {
       return false
     }
-  }, 'Enter a PostgreSQL URL with a username, host, and database name. The supported query parameter is sslmode.')
+  }, 'Enter a PostgreSQL URL with a username, host, and database name. Supported options are sslmode and channel_binding.')
 })
 
 export function connectionEncryption(secret: string) {
