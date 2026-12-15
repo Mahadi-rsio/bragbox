@@ -2,7 +2,7 @@ FROM node:24.22.3-bookworm-slim AS build
 WORKDIR /app
 RUN npm install --global pnpm@11.25.0
 COPY . .
-RUN pnpm install --frozen-lockfile && pnpm build && pnpm prune --prod
+RUN pnpm install --frozen-lockfile && pnpm build && CI=true pnpm prune --prod
 
 FROM node:24.22.3-bookworm-slim AS runtime
 WORKDIR /app
