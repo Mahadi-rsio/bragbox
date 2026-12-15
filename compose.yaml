@@ -6,6 +6,7 @@ services:
       target: runtime
     environment:
       SITE_URL: ${SITE_URL:-http://localhost:8080}
+      PLUGIN_REGISTRY_URL: ${PLUGIN_REGISTRY_URL:-}
       DATABASE_URL: ${DATABASE_URL:-}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env}
       BOOTSTRAP_SECRET: ${BOOTSTRAP_SECRET:-}

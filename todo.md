@@ -19,10 +19,11 @@
 
 See the [plugin authoring guide](docs/plugin-development.md) and [deployment instructions](README.md).
 
+- [x] R2 catalog and install flow for declarative panel blocks, with SHA-256 verification and durable local storage.
+
 ## Planned
 
-- [ ] Distribute versioned plugin packages and manifests from Cloudflare R2.
-- [ ] Verify package integrity and SDK compatibility before local installation. Add bounded extraction, rollback, and recovery.
+- [ ] Expand the R2 release format with more block layouts, version upgrades, and trusted executable plugins with migrations and rollback.
 - [ ] Add an extension SDK for independent packages, including route, settings, and hook registration.
 - [ ] Expand the builder with nested and reusable blocks and per-breakpoint styles.
 - [ ] Add user roles, permission management, and SMTP password reset.

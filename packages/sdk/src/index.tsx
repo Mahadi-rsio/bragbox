@@ -235,8 +235,46 @@ export const pluginCatalog = [
   }
 ] satisfies { id: string; name: string; version: string; description: string; requiresPostgres?: boolean; block: (typeof registry)[number] }[]
 
-export function availableBlocks(activePlugins: readonly string[] = []): typeof registry {
-  return [...registry, ...pluginCatalog.filter(plugin => activePlugins.includes(plugin.id)).map(plugin => plugin.block)]
+export const remotePluginId = z.string().regex(/^r2-[a-z0-9]+(?:-[a-z0-9]+)*$/).max(60)
+export const remoteRelease = z.object({
+  id: remotePluginId,
+  version: z.string().regex(/^\d+\.\d+\.\d+$/).max(30),
+  name: z.string().min(1).max(80),
+  description: z.string().min(1).max(300)
+})
+const remoteField = z.object({ label: z.string().min(1).max(60), default: z.string().max(1000) }).strict()
+export const remotePackageSchema = remoteRelease.extend({
+  format: z.literal(1),
+  block: z.object({
+    layout: z.literal('panel'),
+    title: remoteField,
+    description: remoteField,
+    label: remoteField,
+    href: remoteField
+  }).strict()
+}).strict()
+export type RemotePackage = z.infer<typeof remotePackageSchema>
+
+function remoteBlock(plugin: RemotePackage) {
+  const { title, description, label, href } = plugin.block
+  return defineBlock({
+    name: `${plugin.id}/panel`, label: plugin.name, version: 1,
+    fields: {
+      title: { ...title, type: 'text' },
+      description: { ...description, type: 'textarea' },
+      label: { ...label, type: 'text' },
+      href: { ...href, type: 'url' }
+    },
+    render: props => <section className="site-hero">
+      {props.title && <h2>{props.title}</h2>}
+      {props.description && <p className="site-copy">{props.description}</p>}
+      {props.label && safeUrl(props.href) && <a className="site-button" href={safeUrl(props.href)}>{props.label}</a>}
+    </section>
+  })
+}
+
+export function availableBlocks(activePlugins: readonly string[] = [], remotePackages: readonly RemotePackage[] = []): typeof registry {
+  return [...registry, ...pluginCatalog.filter(plugin => activePlugins.includes(plugin.id)).map(plugin => plugin.block), ...remotePackages.map(remoteBlock)]
 }
 
 export function makeBlock(type: string, definitions = registry): Block {

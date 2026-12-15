@@ -49,4 +49,10 @@ Business Hours, Feature Cards, and Testimonial are block-only examples in [the c
 
 The install request requires the site's administrator session. Successful installation creates an active record in the CMS database. Enabled plugins appear in the builder and can render on public pages. Disabling or uninstalling a plugin hides its blocks from the public site and preserves the block values and PostgreSQL records.
 
-See [todo.md](../todo.md) for the planned R2 distribution workflow.
+## Publish a declarative plugin to R2
+
+Use [Content Panel](../plugins/r2/packages/r2-content-panel/1.0.0.json) as a format 1 example. Choose an ID starting with `r2-`, set a release version, and fill the four field definitions. Upload its exact JSON bytes at `packages/<id>/<version>.json`. Compute their SHA-256 digest, add the release to [catalog.json](../plugins/r2/catalog.json), and upload the catalog after the package. Keep published package versions immutable.
+
+Set `PLUGIN_REGISTRY_URL` to the HTTPS prefix serving these objects. Fly is configured for the dedicated Bragbox plugin bucket. Use the bucket only for public release objects. The public `r2.dev` endpoint is suitable for initial use and a custom domain can replace it for production distribution.
+
+Studio fetches the catalog through the server. Installing verifies the checksum, validates the manifest, and persists the package in the CMS database. The block becomes available without rebuilding or restarting Bragbox. Installed packages keep working if R2 is unreachable. Format 1 supports the declarative panel layout. Bundled plugins continue to provide database migrations, Hono routes, and React renderers.

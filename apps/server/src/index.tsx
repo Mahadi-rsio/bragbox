@@ -16,7 +16,8 @@ import { connect, migrate } from '../../../packages/database/src/index'
 import { connectionEncryption, connectionInput, testConnection } from './plugin-connection'
 import { visitorPluginIds, visitorStorage } from '../../../plugins/visitor-forms/server'
 import { contactStorage } from '../../../plugins/contact-form/server'
-import { availableBlocks, documentSchema, makeBlock, pluginCatalog, Layout, RenderBlock } from '../../../packages/sdk/src/index'
+import { downloadPlugin, registryCatalog } from './plugin-registry'
+import { remotePluginId, type RemotePackage, availableBlocks, documentSchema, makeBlock, pluginCatalog, Layout, RenderBlock } from '../../../packages/sdk/src/index'
 
 const port = Number(process.env.PORT ?? 3000)
 const flyApp = process.env.FLY_APP_NAME
@@ -48,6 +49,10 @@ const draftInput = z.object({
 const byId = (id: string) => db.selectFrom('content').selectAll().where('id', '=', id)
 const siteSettings = () => db.selectFrom('site').selectAll().where('id', '=', 'site').executeTakeFirst()
 const enabledPlugins = async () => (await db.selectFrom('plugin').select('id').where('active', '=', 1).execute()).map(plugin => plugin.id)
+async function activePackages() {
+  const rows = await db.selectFrom('plugin').select('package').where('active', '=', 1).where('package', 'is not', null).execute()
+  return rows.map(row => JSON.parse(row.package!) as RemotePackage)
+}
 const storedConnection = () => db.selectFrom('plugin_connection').select('credentials').where('id', '=', 'postgres').executeTakeFirst()
 async function withStorage<S extends { close: () => Promise<void> }, T>(connect: (url: string) => S, action: (storage: S) => Promise<T>) {
   const connection = await storedConnection()
@@ -138,21 +143,32 @@ app.route('/', media)
 app.get('/api/admin/dashboard', async c => {
   const entries = await db.selectFrom('content').select(['id', 'kind', 'title', 'slug', 'updated', 'liveSlug']).orderBy('updated', 'desc').execute()
   const site = await siteSettings()
-  return c.json({ entries, activePlugins: await enabledPlugins(), site: { name: site?.name, description: site?.description, theme: site?.theme } })
+  return c.json({ entries, activePlugins: await enabledPlugins(), remotePackages: await activePackages(), site: { name: site?.name, description: site?.description, theme: site?.theme } })
 })
 app.get('/api/admin/plugins', async c => {
   const installed = await db.selectFrom('plugin').selectAll().execute()
-  return c.json(pluginCatalog.map(({ id, name, version, description, requiresPostgres, block }) => {
+  const bundled = pluginCatalog.map(({ id, name, version, description, requiresPostgres, block }) => {
     const record = installed.find(plugin => plugin.id === id)
     return { id, name, version, description, requiresPostgres, block: block.label, installed: !!record, active: record?.active === 1 }
-  }))
+  })
+  const remote = new Map((await registryCatalog().catch(() => [])).map(release => [release.id, {
+    id: release.id, name: release.name, version: release.version, description: release.description,
+    block: release.name, installed: false, active: false, source: 'R2'
+  }]))
+  for (const row of installed) {
+    if (!row.package) continue
+    const { id, name, version, description } = JSON.parse(row.package) as RemotePackage
+    remote.set(id, { id, name, version, description, block: name, installed: true, active: row.active === 1, source: 'R2' })
+  }
+  return c.json([...bundled, ...remote.values()])
 })
 app.put('/api/admin/plugins/:id', async c => {
   const id = c.req.param('id')
   const plugin = pluginCatalog.find(plugin => plugin.id === id)
-  if (!plugin) return c.json({ error: 'Plugin not found.' }, 404)
+  const remote = remotePluginId.safeParse(id).success
+  if (!plugin && !remote) return c.json({ error: 'Plugin not found.' }, 404)
   const { action } = z.object({ action: z.enum(['install', 'enable', 'disable', 'uninstall']) }).parse(await c.req.json())
-  if (plugin.requiresPostgres && (action === 'install' || action === 'enable')) {
+  if (plugin?.requiresPostgres && (action === 'install' || action === 'enable')) {
     if (!await storedConnection()) return c.json({ error: `Add a PostgreSQL connection in Database before installing ${plugin.name}.` }, 409)
     const visitorId = visitorPluginIds.find(value => value === id)
     const connect = visitorId ? (url: string) => visitorStorage(url, visitorId) : contactStorage
@@ -160,7 +176,16 @@ app.put('/api/admin/plugins/:id', async c => {
     catch { return c.json({ error: `${plugin.name} migrations failed. Check PostgreSQL connectivity and permission to create tables and indexes.` }, 503) }
   }
   if (action === 'install') {
-    try { await db.insertInto('plugin').values({ id, active: 1 }).execute() }
+    let serialized: string | null = null
+    if (remote) {
+      if (await db.selectFrom('plugin').select('id').where('id', '=', id).executeTakeFirst()) return c.json({ ok: true })
+      try {
+        const pkg = await downloadPlugin(id)
+        if (!pkg) return c.json({ error: 'Plugin not found in the R2 catalog.' }, 404)
+        serialized = JSON.stringify(pkg)
+      } catch { return c.json({ error: 'The R2 package could not be downloaded or verified.' }, 502) }
+    }
+    try { await db.insertInto('plugin').values({ id, active: 1, package: serialized }).execute() }
     catch (error) { if (!conflict(error)) throw error }
   } else if (action === 'uninstall') {
     await db.deleteFrom('plugin').where('id', '=', id).execute()
@@ -311,7 +336,7 @@ app.get('*', async c => {
   const missing = !archive && !entry && path !== '/'
   const title = entry?.liveTitle ?? (archive ? 'Blog' : missing ? 'Page not found' : site.name)
   const document = entry?.liveBlocks ? documentSchema.parse(JSON.parse(entry.liveBlocks)) : undefined
-  const definitions = document ? availableBlocks(await enabledPlugins()) : undefined
+  const definitions = document ? availableBlocks(await enabledPlugins(), await activePackages()) : undefined
   const stream = await renderToReadableStream(<html lang="en"><head><meta charSet="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title + " · " + site.name}</title><meta name="description" content={site.description} />
     <link rel="canonical" href={new URL(baseURL.origin + path).href} /><link rel="stylesheet" href="/site.css" /></head>

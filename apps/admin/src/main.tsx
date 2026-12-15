@@ -4,13 +4,13 @@ import { DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors } from
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, Blocks, Check, Database, FileText, GripVertical, LayoutDashboard, LogOut, Plug, Plus, Settings, Trash2 } from 'lucide-react'
 import { MediaPicker } from "./MediaPicker"
-import { Layout, availableBlocks, makeBlock, RenderBlock, type Block, type BlockDocument } from '../../../packages/sdk/src/index'
+import { Layout, availableBlocks, makeBlock, RenderBlock, type Block, type BlockDocument, type RemotePackage } from '../../../packages/sdk/src/index'
 import type { Content } from '../../../packages/database/src/index'
 import './studio.css'
 
 type Site = { name: string; description: string; theme: string }
 type Entry = Pick<Content, 'id' | 'title' | 'kind' | 'slug' | 'updated' | 'liveSlug'>
-type Dashboard = { entries: Entry[]; site: Site; activePlugins: string[] }
+type Dashboard = { entries: Entry[]; site: Site; activePlugins: string[]; remotePackages: RemotePackage[] }
 type Snapshot = Pick<Content, 'version' | 'title' | 'slug' | 'blocks' | 'updated'>
 
 async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
@@ -63,7 +63,7 @@ function EntryGate({ setup, done }: { setup: boolean; done: () => void }) {
     </form></main></div>
 }
 
-type Plugin = { id: string; name: string; version: string; description: string; block: string; installed: boolean; active: boolean; requiresPostgres?: boolean }
+type Plugin = { id: string; name: string; version: string; description: string; block: string; installed: boolean; active: boolean; requiresPostgres?: boolean; source?: string }
 type Submission = { id: string; name?: string; email?: string; message?: string; rating?: number; receivedAt: string }
 type PluginAction = 'install' | 'enable' | 'disable' | 'uninstall'
 
@@ -95,7 +95,7 @@ function PluginStore({ refresh }: { refresh: () => Promise<void> }) {
     {error && <p className="error" role="alert">{error} <button onClick={() => void run(load)}>Retry</button></p>}
     <div className="plugin-grid">{shown.map(plugin => <article className="card extension-card" key={plugin.id}>
       <div className="plugin-heading"><Plug size={21} /><span className={`badge ${plugin.active ? 'live' : ''}`}>{plugin.active ? 'Active' : plugin.installed ? 'Disabled' : 'Available'}</span></div>
-      <h2>{plugin.name}</h2><p>{plugin.description}</p><small>Version {plugin.version} · {plugin.block} block{plugin.requiresPostgres && ' · Requires PostgreSQL'}</small>
+      <h2>{plugin.name}</h2><p>{plugin.description}</p><small>Version {plugin.version}{plugin.source && ` · ${plugin.source}`} · {plugin.block} block{plugin.requiresPostgres && ' · Requires PostgreSQL'}</small>
       <div className="actions">
         {plugin.installed ? <><button disabled={busy} onClick={() => apply(plugin, plugin.active ? 'disable' : 'enable')}>{plugin.active ? 'Disable' : 'Enable'}</button>
           <button disabled={busy} onClick={() => apply(plugin, 'uninstall')}>Uninstall</button>
@@ -170,7 +170,7 @@ function SortableBlock({ block, label, selected, choose }: { block: Block; label
   </div>
 }
 
-function Builder({ initial, site, activePlugins, back }: { initial: Content; site: Site; activePlugins: string[]; back: () => void }) {
+function Builder({ initial, site, activePlugins, remotePackages, back }: { initial: Content; site: Site; activePlugins: string[]; remotePackages: RemotePackage[]; back: () => void }) {
   const [draft, update] = useState({ title: initial.title, slug: initial.slug, document: JSON.parse(initial.blocks) as BlockDocument })
   type Draft = typeof draft
   const [past, setPast] = useState<Draft[]>([])
@@ -200,7 +200,7 @@ function Builder({ initial, site, activePlugins, back }: { initial: Content; sit
   const [saved, setSaved] = useState(JSON.stringify(draft))
   const [selected, setSelected] = useState('')
   const editorRef = useRef<HTMLFieldSetElement>(null)
-  const definitions = availableBlocks(activePlugins)
+  const definitions = availableBlocks(activePlugins, remotePackages)
   const blockLabel = (block: Block) => definitions.find(entry => entry.name === block.type)?.label ?? block.type
   function choose(id: string) {
     setSelected(id)
@@ -344,7 +344,7 @@ function Studio({ data, refresh, logout }: { data: Dashboard; refresh: () => Pro
     try { await action() } catch (e) { setError((e as Error).message) }
     finally { setBusy(false) }
   }
-  if (entry) return <Builder initial={entry} site={site} activePlugins={data.activePlugins} back={() => { setEntry(undefined); void run(refresh) }} />
+  if (entry) return <Builder initial={entry} site={site} activePlugins={data.activePlugins} remotePackages={data.remotePackages} back={() => { setEntry(undefined); void run(refresh) }} />
   const nav = [{ label: 'Dashboard', icon: LayoutDashboard }, { label: 'Pages', icon: FileText }, { label: 'Posts', icon: FileText }, { label: 'Plugin Store', icon: Plug }, { label: 'Database', icon: Database }, { label: 'Settings', icon: Settings }]
   const contentTab = ['Dashboard', 'Pages', 'Posts'].includes(tab)
   return <div className="shell"><aside className="sidebar"><Brand /><div className="site-switch"><span>{site.name[0]?.toUpperCase()}</span><div>{site.name}<small>Website workspace</small></div></div>

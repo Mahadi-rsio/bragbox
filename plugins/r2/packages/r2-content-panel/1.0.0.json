@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "r2-content-panel",
+  "name": "Content Panel",
+  "version": "1.0.0",
+  "description": "Feature an update, an event, or a resource with an optional button.",
+  "block": {
+    "layout": "panel",
+    "title": { "label": "Panel heading", "default": "Featured update" },
+    "description": { "label": "Panel text", "default": "Tell visitors what is new." },
+    "label": { "label": "Button label", "default": "Learn more" },
+    "href": { "label": "Button URL", "default": "" }
+  }
+}

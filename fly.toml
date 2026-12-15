@@ -1,6 +1,9 @@
 app = "bragbox"
 primary_region = "iad"
 
+[env]
+  PLUGIN_REGISTRY_URL = "https://pub-800eed456e8f4ced9d4c8e87494593ad.r2.dev"
+
 [build]
   dockerfile = "deploy/docker/Dockerfile"
   build-target = "fly"

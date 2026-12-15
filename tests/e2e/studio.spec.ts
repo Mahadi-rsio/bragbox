@@ -28,6 +28,11 @@ test('set up Studio, create a page in the builder, and publish it', async ({ pag
   const announcement = page.getByRole('article').filter({ hasText: 'Announcement Bar' })
   await announcement.getByRole('button', { name: 'Install', exact: true }).click()
   await expect(announcement.getByText('Active', { exact: true })).toBeVisible()
+  if (process.env.PLUGIN_REGISTRY_URL) {
+    const panel = page.getByRole('article').filter({ hasText: 'Content Panel' })
+    await panel.getByRole('button', { name: 'Install', exact: true }).click()
+    await expect(panel.getByText('Active', { exact: true })).toBeVisible()
+  }
   await page.getByRole('button', { name: 'Database', exact: true }).click()
   const url = page.getByLabel('PostgreSQL connection URL')
   await url.fill('mysql://user@localhost/test')
@@ -78,6 +83,10 @@ test('set up Studio, create a page in the builder, and publish it', async ({ pag
   await expect(page.getByLabel('Image URL')).toHaveValue(/^\/media\/.*banner.webp$/)
   await expect(page.locator('.toolbar').getByRole('status')).toHaveText('Draft saved')
   expect((await page.request.get('/about')).status()).toBe(404)
+  if (process.env.PLUGIN_REGISTRY_URL) {
+    await page.getByRole('button', { name: 'Content Panel', exact: true }).click()
+    await page.getByRole('textbox', { name: 'Panel heading' }).fill('Installed from R2')
+  }
   await page.getByRole('button', { name: 'mobile', exact: true }).click()
   await expect(page.locator('.canvas')).toHaveClass(/mobile/)
   await page.getByRole('button', { name: 'Publish', exact: true }).click()
@@ -91,6 +100,9 @@ test('set up Studio, create a page in the builder, and publish it', async ({ pag
   await expect(page.getByRole('heading', { name: 'About our work' })).toBeVisible()
   await expect(page.getByText('Made with good intentions.')).toBeVisible()
   await expect(page.getByText('New work is available.')).toBeVisible()
+  if (process.env.PLUGIN_REGISTRY_URL) {
+    await expect(page.getByRole('heading', { name: 'Installed from R2' })).toBeVisible()
+  }
   if (postgres) {
     await page.getByLabel('Name', { exact: true }).fill('A site visitor')
     await page.locator('form[action="/api/contact-form/submit"]').getByLabel('Email', { exact: true }).fill('visitor@example.test')
