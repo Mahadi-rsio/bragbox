@@ -1,0 +1,30 @@
+app = "bragbox"
+primary_region = "iad"
+
+[build]
+  dockerfile = "deploy/docker/Dockerfile"
+  build-target = "fly"
+
+[[mounts]]
+  source = "novacms_data"
+  destination = "/app/data"
+  initial_size = "1gb"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  auto_start_machines = true
+  auto_stop_machines = "stop"
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/healthz"
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "20s"
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory = "512mb"

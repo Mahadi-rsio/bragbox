@@ -13,6 +13,25 @@ The default installation uses SQLite in the `content` volume. For an existing Po
 
 For a public domain, set `SITE_URL=https://example.com`, `CADDY_SITE_ADDRESS=example.com`, `HTTP_PORT=80`, and `HTTPS_PORT=443`, then point DNS at your host. Caddy serves built assets and provisions HTTPS when the host and network meet its certificate requirements. Keep the authentication secret stable across restarts. Back up the database and keep a secure copy of the deployment configuration. You can remove the bootstrap key once setup finishes.
 
+## Run on Fly.io
+
+Fly Proxy terminates HTTPS. The app runs on one Machine and stores SQLite in a Fly Volume. It derives its site URL from the Fly app name. For a custom domain, configure the domain in Fly and set `SITE_URL` to its HTTPS origin.
+
+Create the app once from the repository root. If `bragbox` is unavailable, pick a globally unique app name. Use that name anywhere the examples say `bragbox`.
+
+```sh
+fly launch --copy-config --no-deploy --ha=false --name bragbox
+nova_bootstrap_key="$(openssl rand -hex 32)"
+fly secrets set -a bragbox \
+  BETTER_AUTH_SECRET="$(openssl rand -hex 32)" \
+  BOOTSTRAP_SECRET="$nova_bootstrap_key"
+fly deploy --remote-only --ha=false -a bragbox
+```
+
+Fly creates the volume on first deployment. Keep the app at one Machine while it uses SQLite. For first-run setup, open `https://bragbox.fly.dev/admin` and enter the value of `nova_bootstrap_key` from your shell.
+
+For one-click deployments from GitHub, create an app-scoped deploy token with `fly tokens create deploy -a bragbox` and store it as the repository Actions secret `FLY_API_TOKEN`. Set the repository Actions variable `FLY_APP_NAME` if you chose a different app name. Then open **Actions → Deploy to Fly.io → Run workflow**.
+
 ## Develop locally
 
 Use Node.js 24 and pnpm 11.25.0.

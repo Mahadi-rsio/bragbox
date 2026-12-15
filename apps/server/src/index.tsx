@@ -14,7 +14,9 @@ import { connect, migrate } from '../../../packages/database/src/index'
 import { documentSchema, makeBlock, RenderBlock } from '../../../packages/sdk/src/index'
 
 const port = Number(process.env.PORT ?? 3000)
-const baseURL = new URL(process.env.SITE_URL ?? `http://localhost:${port}`)
+const flyApp = process.env.FLY_APP_NAME
+const defaultSiteUrl = flyApp ? `https://${flyApp}.fly.dev` : `http://localhost:${port}`
+const baseURL = new URL(process.env.SITE_URL ?? defaultSiteUrl)
 const secret = process.env.BETTER_AUTH_SECRET
 const bootstrap = process.env.BOOTSTRAP_SECRET
 if (!secret || secret.length < 32 || (bootstrap && bootstrap.length < 24)) {

@@ -16,3 +16,8 @@ CMD ["node", "--import", "tsx", "apps/server/src/index.tsx"]
 FROM caddy:2.10.2-alpine AS proxy
 COPY --from=build /app/dist/admin /srv
 COPY deploy/caddy/Caddyfile /etc/caddy/Caddyfile
+
+FROM runtime AS fly
+USER root
+# Fly mounts the volume over /app/data. Make it writable before dropping privileges.
+CMD ["sh", "-ec", "chown node:node /app/data; chmod 0700 /app/data; exec setpriv --reuid=node --regid=node --init-groups node --import tsx apps/server/src/index.tsx"]
