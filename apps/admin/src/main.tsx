@@ -63,12 +63,12 @@ function EntryGate({ setup, done }: { setup: boolean; done: () => void }) {
 }
 
 type Plugin = { id: string; name: string; version: string; description: string; block: string; installed: boolean; active: boolean; requiresPostgres?: boolean }
-type Submission = { id: string; name: string; email: string; message: string; receivedAt: string }
+type Submission = { id: string; name?: string; email?: string; message?: string; rating?: number; receivedAt: string }
 type PluginAction = 'install' | 'enable' | 'disable' | 'uninstall'
 
 function PluginStore({ refresh }: { refresh: () => Promise<void> }) {
   const [plugins, setPlugins] = useState<Plugin[]>([])
-  const [inbox, setInbox] = useState<Submission[] | null>(null)
+  const [inbox, setInbox] = useState<{ plugin: Plugin; submissions: Submission[] } | null>(null)
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
@@ -84,7 +84,7 @@ function PluginStore({ refresh }: { refresh: () => Promise<void> }) {
     if ((action === 'disable' || action === 'uninstall') && !confirm('Hide this plugin’s blocks from the published site? Saved block values will be available when you enable it again.')) return
     void run(async () => {
       await api('admin/plugins/' + plugin.id, 'PUT', { action })
-      if (plugin.id === 'contact-form') setInbox(null)
+      if (inbox?.plugin.id === plugin.id) setInbox(null)
       await Promise.all([load(), refresh()])
     })
   }
@@ -98,16 +98,19 @@ function PluginStore({ refresh }: { refresh: () => Promise<void> }) {
       <div className="actions">
         {plugin.installed ? <><button disabled={busy} onClick={() => apply(plugin, plugin.active ? 'disable' : 'enable')}>{plugin.active ? 'Disable' : 'Enable'}</button>
           <button disabled={busy} onClick={() => apply(plugin, 'uninstall')}>Uninstall</button>
-          {plugin.active && plugin.id === 'contact-form' && <button disabled={busy} onClick={() => void run(async () => {
-            setInbox(await api<Submission[]>('admin/contact-form/inbox'))
-          })}>Open inbox</button>}</>
+          {plugin.active && plugin.requiresPostgres && <button disabled={busy} onClick={() => void run(async () => {
+            const submissions = await api<Submission[]>(`admin/${plugin.id}/inbox`)
+            setInbox({ plugin, submissions })
+          })}>{plugin.id === 'newsletter-signup' ? 'View subscribers' : 'Open inbox'}</button>}</>
           : <button className="primary" disabled={busy} onClick={() => apply(plugin, 'install')}>Install</button>}
       </div>
     </article>)}</div>
     {inbox && <section className="card extension-card contact-inbox">
-      <div className="plugin-heading"><h2>Contact Form inbox</h2><button onClick={() => setInbox(null)}>Close inbox</button></div>
-      {inbox.length === 0 ? <p>No messages yet.</p> : inbox.map(message => <article key={message.id}>
-        <h3>{message.name}</h3><small>{message.email} · {new Date(message.receivedAt).toLocaleString()}</small><p>{message.message}</p>
+      <div className="plugin-heading"><h2>{inbox.plugin.id === 'newsletter-signup' ? 'Newsletter subscribers' : `${inbox.plugin.name} inbox`}</h2><button onClick={() => setInbox(null)}>Close inbox</button></div>
+      {inbox.submissions.length === 0 ? <p>No submissions yet.</p> : inbox.submissions.map(message => <article key={message.id}>
+        <h3>{message.name ?? (message.rating ? `Rating ${message.rating} of 5` : message.email)}</h3>
+        <small>{message.name && message.email && `${message.email} · `}{new Date(message.receivedAt).toLocaleString()}</small>
+        {message.message && <p>{message.message}</p>}
       </article>)}
     </section>}
     {busy && !plugins.length && <p role="status">Loading plugins…</p>}

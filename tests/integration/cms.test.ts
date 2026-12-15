@@ -89,6 +89,10 @@ test('protects first run, preserves live revisions, and persists content through
   if (postgres) expect(databaseStatus.connected).toBe(true)
   expect((await request('/api/admin/plugin-connection')).status).toBe(401)
   expect((await request('/api/admin/plugins/contact-form', 'PUT', { action: 'install' }, true)).status).toBe(409)
+  for (const id of ['newsletter-signup', 'feedback-collection']) {
+    expect((await request(`/api/admin/${id}/inbox`)).status).toBe(401)
+    expect((await request(`/api/admin/plugins/${id}`, 'PUT', { action: 'install' }, true)).status).toBe(409)
+  }
   const plugin = '/api/admin/plugins/announcement'
   expect((await request(plugin, 'PUT', { action: 'install' }, true)).status).toBe(200)
   const announcement = makeBlock('announcement/bar', availableBlocks(['announcement']))

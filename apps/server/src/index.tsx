@@ -13,6 +13,7 @@ import { renderToReadableStream } from 'react-dom/server'
 import { z, ZodError } from 'zod'
 import { connect, migrate } from '../../../packages/database/src/index'
 import { connectionEncryption, connectionInput, testConnection } from './plugin-connection'
+import { visitorPluginIds, visitorStorage } from '../../../plugins/visitor-forms/server'
 import { contactStorage } from '../../../plugins/contact-form/server'
 import { availableBlocks, documentSchema, makeBlock, pluginCatalog, RenderBlock } from '../../../packages/sdk/src/index'
 
@@ -47,13 +48,14 @@ const byId = (id: string) => db.selectFrom('content').selectAll().where('id', '=
 const siteSettings = () => db.selectFrom('site').selectAll().where('id', '=', 'site').executeTakeFirst()
 const enabledPlugins = async () => (await db.selectFrom('plugin').select('id').where('active', '=', 1).execute()).map(plugin => plugin.id)
 const storedConnection = () => db.selectFrom('plugin_connection').select('credentials').where('id', '=', 'postgres').executeTakeFirst()
-async function withContact<T>(action: (storage: ReturnType<typeof contactStorage>) => Promise<T>) {
+async function withStorage<S extends { close: () => Promise<void> }, T>(connect: (url: string) => S, action: (storage: S) => Promise<T>) {
   const connection = await storedConnection()
   if (!connection) throw new Error('Missing plugin database connection.')
-  const storage = contactStorage(encryption.open(connection.credentials))
+  const storage = connect(encryption.open(connection.credentials))
   try { return await action(storage) }
   finally { await storage.close() }
 }
+const formEndpoints = new Set(['/api/contact-form/submit', ...visitorPluginIds.map(id => `/api/${id}/submit`)])
 const now = () => new Date().toISOString()
 const equal = (left: string, right: string) => {
   const a = Buffer.from(left)
@@ -73,7 +75,7 @@ app.use('/api/*', bodyLimit({ maxSize: 64_000 }))
 app.use('/api/*', async (c, next) => {
   if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
     const origin = c.req.header('Origin')
-    const expectedType = c.req.path === '/api/contact-form/submit' ? 'application/x-www-form-urlencoded' : 'application/json'
+    const expectedType = formEndpoints.has(c.req.path) ? 'application/x-www-form-urlencoded' : 'application/json'
     const type = c.req.header('Content-Type')?.split(';', 1)[0]?.trim()
     if (origin !== baseURL.origin || type !== expectedType) {
       return c.json({ error: 'Request origin or content type is invalid.' }, 403)
@@ -146,9 +148,11 @@ app.put('/api/admin/plugins/:id', async c => {
   if (!plugin) return c.json({ error: 'Plugin not found.' }, 404)
   const { action } = z.object({ action: z.enum(['install', 'enable', 'disable', 'uninstall']) }).parse(await c.req.json())
   if (plugin.requiresPostgres && (action === 'install' || action === 'enable')) {
-    if (!await storedConnection()) return c.json({ error: 'Add a PostgreSQL connection in Database before installing Contact Form.' }, 409)
-    try { await withContact(storage => storage.migrate()) }
-    catch { return c.json({ error: 'Contact Form migrations failed. Check PostgreSQL connectivity and permission to create tables and indexes.' }, 503) }
+    if (!await storedConnection()) return c.json({ error: `Add a PostgreSQL connection in Database before installing ${plugin.name}.` }, 409)
+    const visitorId = visitorPluginIds.find(value => value === id)
+    const connect = visitorId ? (url: string) => visitorStorage(url, visitorId) : contactStorage
+    try { await withStorage<{ migrate: () => Promise<void>; close: () => Promise<void> }, void>(connect, storage => storage.migrate()) }
+    catch { return c.json({ error: `${plugin.name} migrations failed. Check PostgreSQL connectivity and permission to create tables and indexes.` }, 503) }
   }
   if (action === 'install') {
     try { await db.insertInto('plugin').values({ id, active: 1 }).execute() }
@@ -199,7 +203,7 @@ app.put('/api/admin/plugin-connection', async c => {
 app.get('/api/admin/contact-form/inbox', async c => {
   const site = await siteSettings()
   if (!site || !(await enabledPlugins()).includes('contact-form')) return c.json({ error: 'Enable Contact Form to open its inbox.' }, 409)
-  try { return c.json(await withContact(storage => storage.inbox(site.owner))) }
+  try { return c.json(await withStorage(contactStorage, storage => storage.inbox(site.owner))) }
   catch { return c.json({ error: 'Could not load submissions from PostgreSQL.' }, 503) }
 })
 app.post('/api/contact-form/submit', async c => {
@@ -214,11 +218,31 @@ app.post('/api/contact-form/submit', async c => {
   if (!input.success) return c.text('Enter a valid name, email, and message.', 400)
   const { website, ...submission } = input.data
   if (!website) {
-    try { await withContact(storage => storage.save(site.owner, submission)) }
+    try { await withStorage(contactStorage, storage => storage.save(site.owner, submission)) }
     catch { return c.text('The form could not be submitted. Try again shortly.', 503) }
   }
   return c.html('<!doctype html><html lang="en"><meta charset="utf-8"><title>Message sent</title><main><h1>Message sent</h1><p>Thanks for getting in touch.</p><p><a href="/">Return to the website</a></p></main></html>')
 })
+for (const plugin of visitorPluginIds) {
+  const connect = (url: string) => visitorStorage(url, plugin)
+  app.get(`/api/admin/${plugin}/inbox`, async c => {
+    const site = await siteSettings()
+    if (!site || !(await enabledPlugins()).includes(plugin)) return c.json({ error: 'Enable the plugin to view its submissions.' }, 409)
+    try { return c.json(await withStorage(connect, storage => storage.inbox(site.owner))) }
+    catch { return c.json({ error: 'Could not load submissions from PostgreSQL.' }, 503) }
+  })
+  app.post(`/api/${plugin}/submit`, async c => {
+    const site = await siteSettings()
+    if (!site || !(await enabledPlugins()).includes(plugin)) return c.notFound()
+    const body = await c.req.parseBody()
+    try {
+      const accepted = await withStorage(connect, storage => storage.submit(site.owner, body))
+      if (!accepted) return c.text('Check the form fields and try again.', 400)
+    } catch { return c.text('The form could not be submitted. Try again shortly.', 503) }
+    const title = plugin === 'newsletter-signup' ? 'Thanks for signing up' : 'Thanks for your feedback'
+    return c.html(`<!doctype html><html lang="en"><meta charset="utf-8"><title>${title}</title><main><h1>${title}</h1><p><a href="/">Return to the website</a></p></main></html>`)
+  })
+}
 app.put('/api/admin/site', async c => {
   const input = z.object({ name: installationInput.shape.name, description: installationInput.shape.description, theme: themes }).parse(await c.req.json())
   await db.updateTable('site').set(input).where('id', '=', 'site').execute()

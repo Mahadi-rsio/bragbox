@@ -60,6 +60,50 @@ const featureSlots = ['first', 'second', 'third'] as const
 
 export const pluginCatalog = [
   {
+    id: 'newsletter-signup', name: 'Newsletter Signup', version: '1.0.0', requiresPostgres: true,
+    description: 'Collect opt-in email addresses and view subscribers in Studio.',
+    block: defineBlock({
+      name: 'newsletter-signup/form', label: 'Newsletter Signup', version: 1,
+      fields: {
+        title: { type: 'text', label: 'Heading', default: 'Join our newsletter' },
+        description: { type: 'textarea', label: 'Description' },
+        consent: { type: 'text', label: 'Consent text', default: 'I agree to receive the newsletter.' },
+        button: { type: 'text', label: 'Button label', default: 'Subscribe' }
+      },
+      render: ({ title, description, consent, button }) => <form className="site-contact" method="post" action="/api/newsletter-signup/submit">
+        <h2>{title}</h2>
+        {description && <p className="site-copy">{description}</p>}
+        <label>Email<input name="email" type="email" required maxLength={254} autoComplete="email" /></label>
+        <label className="site-form-checkbox"><input name="consent" type="checkbox" required />{consent || 'I agree to receive the newsletter.'}</label>
+        <label hidden>Leave this empty<input name="website" autoComplete="off" tabIndex={-1} /></label>
+        <button className="site-button" type="submit">{button || 'Subscribe'}</button>
+      </form>
+    })
+  },
+  {
+    id: 'feedback-collection', name: 'Feedback Collection', version: '1.0.0', requiresPostgres: true,
+    description: 'Collect anonymous ratings and comments in a private feedback inbox.',
+    block: defineBlock({
+      name: 'feedback-collection/form', label: 'Feedback Collection', version: 1,
+      fields: {
+        title: { type: 'text', label: 'Heading', default: 'How did we do?' },
+        question: { type: 'text', label: 'Rating question', default: 'How would you rate your experience?' },
+        button: { type: 'text', label: 'Button label', default: 'Send feedback' }
+      },
+      render: ({ title, question, button }) => <form className="site-contact" method="post" action="/api/feedback-collection/submit">
+        <h2>{title}</h2>
+        <label>{question || 'Rating'}<select name="rating" required defaultValue="">
+          <option value="" disabled>Choose a rating</option>
+          <option value="1">1 of 5</option><option value="2">2 of 5</option><option value="3">3 of 5</option>
+          <option value="4">4 of 5</option><option value="5">5 of 5</option>
+        </select></label>
+        <label>Comment (optional)<textarea name="message" maxLength={4000} rows={4} /></label>
+        <label hidden>Leave this empty<input name="website" autoComplete="off" tabIndex={-1} /></label>
+        <button className="site-button" type="submit">{button || 'Send feedback'}</button>
+      </form>
+    })
+  },
+  {
     id: 'contact-form', name: 'Contact Form', version: '1.0.0', requiresPostgres: true,
     description: 'Collect visitor messages in a PostgreSQL-backed inbox.',
     block: defineBlock({

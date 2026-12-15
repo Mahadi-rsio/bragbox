@@ -45,6 +45,11 @@ test('set up Studio, create a page in the builder, and publish it', async ({ pag
     const contact = page.getByRole('article').filter({ hasText: 'Contact Form' })
     await contact.getByRole('button', { name: 'Install', exact: true }).click()
     await expect(contact.getByText('Active', { exact: true })).toBeVisible()
+    for (const name of ['Newsletter Signup', 'Feedback Collection']) {
+      const plugin = page.getByRole('article').filter({ hasText: name })
+      await plugin.getByRole('button', { name: 'Install', exact: true }).click()
+      await expect(plugin.getByText('Active', { exact: true })).toBeVisible()
+    }
   }
   await page.getByRole('button', { name: 'Dashboard' }).click()
   await page.getByRole('button', { name: 'New content' }).click()
@@ -55,7 +60,11 @@ test('set up Studio, create a page in the builder, and publish it', async ({ pag
   await page.getByRole('textbox', { name: 'Content', exact: true }).fill('Made with good intentions.')
   await page.getByRole('button', { name: 'Announcement Bar', exact: true }).click()
   await page.getByRole('textbox', { name: 'Message' }).fill('New work is available.')
-  if (postgres) await page.getByRole('button', { name: 'Contact Form', exact: true }).click()
+  if (postgres) {
+    for (const name of ['Contact Form', 'Newsletter Signup', 'Feedback Collection']) {
+      await page.getByRole('button', { name, exact: true }).click()
+    }
+  }
   await page.getByRole('button', { name: 'mobile', exact: true }).click()
   await expect(page.locator('.canvas')).toHaveClass(/mobile/)
   await page.getByRole('button', { name: 'Publish', exact: true }).click()
@@ -66,13 +75,34 @@ test('set up Studio, create a page in the builder, and publish it', async ({ pag
   await expect(page.getByText('New work is available.')).toBeVisible()
   if (postgres) {
     await page.getByLabel('Name', { exact: true }).fill('A site visitor')
-    await page.getByLabel('Email', { exact: true }).fill('visitor@example.test')
+    await page.locator('form[action="/api/contact-form/submit"]').getByLabel('Email', { exact: true }).fill('visitor@example.test')
     await page.getByLabel('Message', { exact: true }).fill('A message saved in PostgreSQL.')
     await page.getByRole('button', { name: 'Send message' }).click()
     await expect(page.getByRole('heading', { name: 'Message sent' })).toBeVisible()
     await page.goto('/admin')
     await page.getByRole('button', { name: 'Plugin Store' }).click()
-    await page.getByRole('button', { name: 'Open inbox' }).click()
+    await page.getByRole('article').filter({ hasText: 'Contact Form' }).getByRole('button', { name: 'Open inbox' }).click()
     await expect(page.getByText('A message saved in PostgreSQL.')).toBeVisible()
+    for (const email of ['subscriber@example.test', 'SUBSCRIBER@example.test']) {
+      await page.goto('/about')
+      const signup = page.locator('form[action="/api/newsletter-signup/submit"]')
+      await signup.getByLabel('Email').fill(email)
+      await signup.getByRole('checkbox').check()
+      await signup.getByRole('button', { name: 'Subscribe' }).click()
+      await expect(page.getByRole('heading', { name: 'Thanks for signing up' })).toBeVisible()
+    }
+    await page.goto('/about')
+    const feedback = page.locator('form[action="/api/feedback-collection/submit"]')
+    await feedback.getByRole('combobox').selectOption('4')
+    await feedback.getByLabel('Comment (optional)', { exact: true }).fill('The site was easy to use.')
+    await feedback.getByRole('button', { name: 'Send feedback' }).click()
+    await expect(page.getByRole('heading', { name: 'Thanks for your feedback' })).toBeVisible()
+    await page.goto('/admin')
+    await page.getByRole('button', { name: 'Plugin Store' }).click()
+    await page.getByRole('button', { name: 'View subscribers' }).click()
+    await expect(page.getByRole('heading', { name: 'subscriber@example.test', exact: true })).toHaveCount(1)
+    await page.getByRole('article').filter({ hasText: 'Feedback Collection' }).getByRole('button', { name: 'Open inbox' }).click()
+    await expect(page.getByRole('heading', { name: 'Rating 4 of 5' })).toBeVisible()
+    await expect(page.getByText('The site was easy to use.')).toBeVisible()
   }
 })

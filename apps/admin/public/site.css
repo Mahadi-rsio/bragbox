@@ -25,3 +25,5 @@
 .site-testimonial figcaption{display:flex;align-items:center;gap:12px;margin-top:14px}
 .site-testimonial figcaption img{border-radius:50%;object-fit:cover}
 .site-testimonial figcaption span{display:block}
+.site-contact label.site-form-checkbox{display:flex;align-items:center;gap:8px}
+.site-contact select{font:inherit;padding:8px;border:1px solid var(--cms-border);border-radius:var(--cms-radius)}
