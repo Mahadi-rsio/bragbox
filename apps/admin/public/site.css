@@ -1,0 +1,12 @@
+.site{--cms-primary:#5147ca;--cms-background:#fcfbff;--cms-foreground:#211d37;--cms-border:#dfdcf0;--cms-radius:14px;--cms-container-width:1050px;--cms-font-heading:system-ui,sans-serif;--cms-font-body:system-ui,sans-serif;background:var(--cms-background);color:var(--cms-foreground);font:16px/1.65 var(--cms-font-body);margin:0;min-height:100vh}
+.site.minimal{--cms-primary:#8a4027;--cms-background:#fcf8ef;--cms-foreground:#26211c;--cms-border:#e6ded0;--cms-radius:2px;--cms-font-heading:Georgia,serif;--cms-container-width:740px}
+.site>header,.site>footer{padding:24px clamp(20px,5vw,72px);border-bottom:1px solid var(--cms-border);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-weight:650}
+.site>footer{border-bottom:0;border-top:1px solid var(--cms-border);font-size:14px}
+.site nav{display:flex;gap:18px;flex-wrap:wrap}.site a{color:var(--cms-primary)}
+.site>main{max-width:var(--cms-container-width);margin:auto;padding:clamp(28px,6vw,80px) clamp(20px,4vw,54px);min-height:55vh;box-sizing:border-box}
+.site h1,.site h2{font-family:var(--cms-font-heading);letter-spacing:-.045em;line-height:1.05}
+.site h1{font-size:clamp(2.15rem,6vw,4.8rem);margin:.2em 0 .35em;overflow-wrap:anywhere}.site h2{font-size:clamp(1.45rem,3vw,2.5rem)}
+.site-hero{background:color-mix(in srgb,var(--cms-primary) 11%,var(--cms-background));border:1px solid var(--cms-border);border-radius:var(--cms-radius);padding:clamp(22px,6vw,75px);margin-bottom:24px}
+.site-hero span{color:var(--cms-primary);font-size:.75rem;font-weight:750;letter-spacing:.14em}.site-hero p{max-width:64ch}.site-copy{white-space:pre-wrap}
+.site-image{max-width:100%;height:auto;border-radius:var(--cms-radius)}.site .site-button{display:inline-block;padding:9px 17px;border-radius:var(--cms-radius);background:var(--cms-primary);color:white;text-decoration:none}
+.site blockquote{border-inline-start:3px solid var(--cms-primary);margin-inline:0;padding-inline:20px}.site blockquote footer{font-size:.9rem}.site details{padding:14px 0;border-top:1px solid var(--cms-border)}.site summary{cursor:pointer}.site hr{border:0;border-top:1px solid var(--cms-border)}
