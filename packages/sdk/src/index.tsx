@@ -52,6 +52,12 @@ export const registry = [
   }, render: ({ question, answer }) => <details><summary>{question}</summary><p>{answer}</p></details> })
 ] as { name: string; label: string; version: number; fields: Fields; render: (props: Record<string, string>) => ReactNode }[]
 
+const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const
+function hoursField(label: (typeof weekdays)[number], defaultHours = '9:00 AM – 5:00 PM'): Field {
+  return { type: 'text', label, default: defaultHours }
+}
+const featureSlots = ['first', 'second', 'third'] as const
+
 export const pluginCatalog = [
   {
     id: 'contact-form', name: 'Contact Form', version: '1.0.0', requiresPostgres: true,
@@ -97,6 +103,90 @@ export const pluginCatalog = [
         href: { type: 'url', label: 'Button URL', default: '/' }
       },
       render: ({ title, text, label, href }) => <section className="site-hero"><h2>{title}</h2><p>{text}</p>{label && safeUrl(href) && <a className="site-button" href={safeUrl(href)}>{label}</a>}</section>
+    })
+  },
+  {
+    id: 'business-hours', name: 'Business Hours', version: '1.0.0',
+    description: 'Show your weekly opening hours with an optional timezone and holiday note.',
+    block: defineBlock({
+      name: 'business-hours/schedule', label: 'Business Hours', version: 1,
+      fields: {
+        title: { type: 'text', label: 'Heading', default: 'Opening hours' },
+        Monday: hoursField('Monday'),
+        Tuesday: hoursField('Tuesday'),
+        Wednesday: hoursField('Wednesday'),
+        Thursday: hoursField('Thursday'),
+        Friday: hoursField('Friday'),
+        Saturday: hoursField('Saturday', 'Closed'),
+        Sunday: hoursField('Sunday', 'Closed'),
+        timezone: { type: 'text', label: 'Timezone' },
+        note: { type: 'textarea', label: 'Holiday or appointment note' }
+      },
+      render: props => <section className="site-hours">
+        {props.title && <h2>{props.title}</h2>}
+        {props.timezone && <p>{props.timezone}</p>}
+        <dl>{weekdays.filter(day => props[day]?.trim()).map(day =>
+          <div key={day}><dt>{day}</dt><dd>{props[day]}</dd></div>
+        )}</dl>
+        {props.note && <p className="site-copy">{props.note}</p>}
+      </section>
+    })
+  },
+  {
+    id: 'feature-cards', name: 'Feature Cards', version: '1.0.0',
+    description: 'Show up to three services or features, each with its own description and optional link.',
+    block: defineBlock({
+      name: 'feature-cards/grid', label: 'Feature Cards', version: 1,
+      fields: {
+        title: { type: 'text', label: 'Section heading', default: 'What we offer' },
+        firstTitle: { type: 'text', label: 'First card heading', default: 'Our services' },
+        firstText: { type: 'textarea', label: 'First card description' },
+        firstLink: { type: 'url', label: 'First card link' },
+        secondTitle: { type: 'text', label: 'Second card heading', default: 'Our process' },
+        secondText: { type: 'textarea', label: 'Second card description' },
+        secondLink: { type: 'url', label: 'Second card link' },
+        thirdTitle: { type: 'text', label: 'Third card heading', default: 'Our work' },
+        thirdText: { type: 'textarea', label: 'Third card description' },
+        thirdLink: { type: 'url', label: 'Third card link' }
+      },
+      render: props => <section>
+        {props.title && <h2>{props.title}</h2>}
+        <div className="site-feature-grid">{featureSlots.map(slot => {
+          const title = props[`${slot}Title`]
+          const description = props[`${slot}Text`]
+          const link = safeUrl(props[`${slot}Link`])
+          if (!title.trim() && !description.trim()) return null
+          return <article key={slot}>
+            {title && <h3>{link ? <a href={link}>{title}</a> : title}</h3>}
+            {description && <p className="site-copy">{description}</p>}
+            {!title && link && <a href={link} aria-label={`Learn more about the ${slot} feature`}>Learn more</a>}
+          </article>
+        })}</div>
+      </section>
+    })
+  },
+  {
+    id: 'testimonial', name: 'Testimonial', version: '1.0.0',
+    description: 'Display a customer quote with a name, role, and optional portrait.',
+    block: defineBlock({
+      name: 'testimonial/quote', label: 'Testimonial', version: 1,
+      fields: {
+        quote: { type: 'textarea', label: 'Customer quote', default: 'Add an approved customer quote.' },
+        name: { type: 'text', label: 'Customer name' },
+        role: { type: 'text', label: 'Role or company' },
+        portrait: { type: 'url', label: 'Portrait URL' },
+        portraitAlt: { type: 'text', label: 'Portrait alternative text' }
+      },
+      render: ({ quote, name, role, portrait, portraitAlt }) => {
+        const image = safeUrl(portrait)
+        return <figure className="site-testimonial">
+          <blockquote className="site-copy">{quote}</blockquote>
+          {(image || name || role) && <figcaption>
+            {image && <img src={image} alt={portraitAlt} width={48} height={48} loading="lazy" />}
+            <div>{name && <strong>{name}</strong>}{role && <span>{role}</span>}</div>
+          </figcaption>}
+        </figure>
+      }
     })
   }
 ] satisfies { id: string; name: string; version: string; description: string; requiresPostgres?: boolean; block: (typeof registry)[number] }[]

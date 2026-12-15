@@ -16,6 +16,6 @@ The setup key claims the singleton installation in the database. Public signup r
 
 ## Release limits
 
-This initial release ships two theme variants, eight core blocks and three bundled plugin blocks, a flat document, one administrator, and a single site. It uses direct SSR for all public routes and manual draft saves. It includes revision restore, unpublish, permanent deletion, and searchable content lists.
+This initial release ships two theme variants, eight core blocks and six bundled plugin blocks, a flat document, one administrator, and a single site. It uses direct SSR for all public routes and manual draft saves. It includes revision restore, unpublish, permanent deletion, and searchable content lists.
 
 The broader product roadmap includes nested and reusable blocks, responsive style controls, autosave and undo, full installation and database wizard options, role management, password-reset SMTP, media storage, taxonomies, menus, scheduling, richer content workflows, theme packages, an external plugin registry and executable package uploads, static generation, cached SSR, and interactive roots. Studio currently uses plain React and CSS. The wider frontend stack and production performance suite are outside this starter.

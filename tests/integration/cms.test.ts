@@ -94,6 +94,17 @@ test('protects first run, preserves live revisions, and persists content through
   const announcement = makeBlock('announcement/bar', availableBlocks(['announcement']))
   announcement.props.message = 'Published plugin announcement'
   draft.document.blocks.push(announcement)
+  const newPlugins = [
+    { id: 'business-hours', blockType: 'business-hours/schedule', values: { Monday: 'By appointment' } },
+    { id: 'feature-cards', blockType: 'feature-cards/grid', values: { firstTitle: 'Free consultations', firstLink: '/consultations', thirdTitle: '', thirdText: '' } },
+    { id: 'testimonial', blockType: 'testimonial/quote', values: { quote: 'Scheduling was easy.', name: 'Sample customer' } }
+  ]
+  for (const extension of newPlugins) {
+    expect((await request('/api/admin/plugins/' + extension.id, 'PUT', { action: 'install' }, true)).status).toBe(200)
+    const block = makeBlock(extension.blockType, availableBlocks([extension.id]))
+    Object.assign(block.props, extension.values)
+    draft.document.blocks.push(block)
+  }
   const created = await request('/api/admin/content', 'POST', { kind: 'post', title: 'First Post' }, true)
   expect(created.status).toBe(201)
   const { id } = await created.json()
@@ -102,7 +113,13 @@ test('protects first run, preserves live revisions, and persists content through
   const published = await request(endpoint, 'PUT', { ...draft, version: 1, action: 'publish' }, true)
   expect(published.status).toBe(200)
   expect(await (await request('/blog/first-post')).text()).toContain('First Post')
-  expect(await (await request('/blog/first-post')).text()).toContain('Published plugin announcement')
+  const liveHtml = await (await request('/blog/first-post')).text()
+  expect(liveHtml).toContain('Published plugin announcement')
+  expect(liveHtml).toContain('By appointment')
+  expect(liveHtml).toContain('href="/consultations">Free consultations</a>')
+  expect(liveHtml).not.toContain('Our work')
+  expect(liveHtml).toContain('Scheduling was easy.')
+  expect(liveHtml).toContain('Sample customer')
   expect((await request(plugin, 'PUT', { action: 'disable' }, true)).status).toBe(200)
   expect(await (await request('/blog/first-post')).text()).not.toContain('Published plugin announcement')
   expect((await request(plugin, 'PUT', { action: 'uninstall' }, true)).status).toBe(200)

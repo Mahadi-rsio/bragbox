@@ -36,7 +36,7 @@ For one-click deployments from GitHub, create an app-scoped deploy token with `f
 
 Open a page or post in Studio. Select **Edit** on an existing block, or add a block from the palette. Its fields open in the canvas and update the preview as you type. Save a draft to keep the changes private or publish to update the live site.
 
-Open **Plugin Store** to install Announcement Bar, Call to Action, or Contact Form. Each adds a block to the builder. Disabling or uninstalling an extension hides its blocks from the published site and keeps their saved values. Reinstall or enable it to show the blocks again. The catalog ships with NovaCMS.
+Open **Plugin Store** to install Announcement Bar, Call to Action, Contact Form, Business Hours, Feature Cards, or Testimonial. Each adds a block to the builder. Disabling or uninstalling an extension hides its blocks from the published site and keeps their saved values. Reinstall or enable it to show the blocks again. The catalog ships with NovaCMS.
 
 ## Connect PostgreSQL
 
