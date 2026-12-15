@@ -42,6 +42,8 @@ test('set up Studio, create a page in the builder, and publish it', async ({ pag
   await page.getByRole('button', { name: 'Test connection' }).click()
   await expect(page.getByRole('alert')).toContainText('Enter a PostgreSQL URL')
   const postgres = process.env.PLAYWRIGHT_PLUGIN_DATABASE_URL
+  const signed = !!(postgres && process.env.PLUGIN_REGISTRY_URL && process.env.PLUGIN_SIGNING_PUBLIC_KEYS)
+  if (signed) test.setTimeout(60_000)
   if (postgres) {
     await url.fill(postgres)
     await page.getByRole('button', { name: 'Test connection' }).click()
@@ -58,6 +60,15 @@ test('set up Studio, create a page in the builder, and publish it', async ({ pag
       await plugin.getByRole('button', { name: 'Install', exact: true }).click()
       await expect(plugin.getByText('Active', { exact: true })).toBeVisible()
     }
+    if (signed) {
+      const waitlist = page.getByRole('article').filter({ hasText: 'Launch Waitlist' })
+      await waitlist.getByRole('button', { name: 'Install', exact: true }).click()
+      await expect(waitlist.getByText('Active', { exact: true })).toBeVisible()
+      const dashboard = await (await page.request.get('/api/admin/dashboard')).json()
+      const pkg = dashboard.remotePackages.find((item: { id: string }) => item.id === 'r2-launch-waitlist')
+      expect(pkg.format).toBe(3)
+      expect(pkg).not.toHaveProperty('module')
+    }
   }
   await page.getByRole('button', { name: 'Dashboard' }).click()
   await page.getByRole('button', { name: 'New content' }).click()
@@ -73,6 +84,7 @@ test('set up Studio, create a page in the builder, and publish it', async ({ pag
       await page.getByRole('button', { name, exact: true }).click()
     }
   }
+  if (signed) await page.getByRole('button', { name: 'Launch Waitlist', exact: true }).click()
   await page.getByLabel('Page layout').selectOption('2')
   await page.getByRole('button', { name: 'Undo' }).click()
   await expect(page.getByLabel('Page layout')).toHaveValue('0')
@@ -137,5 +149,21 @@ test('set up Studio, create a page in the builder, and publish it', async ({ pag
     await page.getByRole('article').filter({ hasText: 'Feedback Collection' }).getByRole('button', { name: 'Open inbox' }).click()
     await expect(page.getByRole('heading', { name: 'Rating 4 of 5' })).toBeVisible()
     await expect(page.getByText('The site was easy to use.')).toBeVisible()
+  }
+  if (signed) {
+    await page.goto('/about')
+    const waitlist = page.locator('form[action="/api/extensions/r2-launch-waitlist/submit"]')
+    await waitlist.getByLabel('Email').fill('launch@example.test')
+    await waitlist.getByRole('button', { name: 'Join the waitlist' }).click()
+    await expect(page.getByRole('heading', { name: 'You’re on the waitlist' })).toBeVisible()
+    const visitor = await page.context().browser()!.newContext()
+    try {
+      const protectedResponse = await visitor.request.get(new URL('/api/admin/extensions/r2-launch-waitlist/inbox', page.url()).href)
+      expect(protectedResponse.status()).toBe(401)
+    } finally { await visitor.close() }
+    await page.goto('/admin')
+    await page.getByRole('button', { name: 'Plugin Store' }).click()
+    await page.getByRole('article').filter({ hasText: 'Launch Waitlist' }).getByRole('button', { name: 'Open inbox' }).click()
+    await expect(page.getByRole('heading', { name: 'launch@example.test', exact: true })).toBeVisible()
   }
 })

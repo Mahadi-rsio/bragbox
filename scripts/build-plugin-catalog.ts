@@ -26,3 +26,13 @@ const existing = JSON.parse(await readFile(resolve(root, 'catalog-v2.json'), 'ut
 })) as { releases: { id: string }[] }
 const external = existing.releases.filter(release => !releases.some(item => item.id === release.id))
 await writeFile(resolve(root, 'catalog-v2.json'), JSON.stringify({ format: 1, releases: [...external, ...releases] }, null, 2) + '\n')
+
+const signedCatalogPath = resolve(root, 'catalog-v3.json')
+const signedCatalog = await readFile(signedCatalogPath, 'utf8').catch(error => {
+  if (error.code !== 'ENOENT') throw error
+  return undefined
+})
+if (signedCatalog) {
+  const { releases: signed } = JSON.parse(signedCatalog) as { releases: { id: string; server?: boolean }[] }
+  await writeFile(signedCatalogPath, JSON.stringify({ format: 1, releases: [...external, ...releases, ...signed.filter(item => item.server)] }, null, 2) + '\n')
+}

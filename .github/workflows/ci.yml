@@ -52,6 +52,12 @@ jobs:
           TEST_DATABASE_URL: mysql://nova:nova-test@127.0.0.1:3306/nova?allowPublicKeyRetrieval=true
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm test:e2e
+      - run: |
+          python3 -m http.server 4411 --bind 127.0.0.1 --directory plugins/r2 &
+          registry_pid=$!
+          trap 'kill "$registry_pid"' EXIT
+          export PLUGIN_REGISTRY_URL=http://127.0.0.1:4411
+          export PLUGIN_SIGNING_PUBLIC_KEYS=$(python3 -c "import tomllib; print(tomllib.load(open('fly.toml', 'rb'))['env']['PLUGIN_SIGNING_PUBLIC_KEYS'])")
+          pnpm test:e2e
         env:
           PLAYWRIGHT_PLUGIN_DATABASE_URL: postgres://postgres:nova-test@127.0.0.1:5432/nova

@@ -30,7 +30,7 @@ interface Database {
   content: Content
   revision: { contentId: string; version: number; title: string; slug: string; blocks: string; updated: string }
   installation: { id: string }
-  plugin: { id: string; active: number; package: string | null }
+  plugin: { id: string; active: number; package: string | null; executable: string | null }
   plugin_connection: { id: string; credentials: string }
   // Better Auth owns the migrations for these tables. Bootstrap writes them
   // alongside the site record in a single database transaction.
@@ -129,7 +129,13 @@ const remotePackages: Migration = {
   }
 }
 
+const executablePlugins: Migration = {
+  async up(db) {
+    await db.schema.alterTable('plugin').addColumn('executable', 'text').execute()
+  }
+}
+
 export async function migrate(db: Kysely<Database>) {
-  const result = await new Migrator({ db, provider: { async getMigrations() { return { '001_initial': initial, '002_plugins': plugins, '003_plugin_connection': pluginConnection, '004_remote_packages': remotePackages } } } }).migrateToLatest()
+  const result = await new Migrator({ db, provider: { async getMigrations() { return { '001_initial': initial, '002_plugins': plugins, '003_plugin_connection': pluginConnection, '004_remote_packages': remotePackages, '005_executable_plugins': executablePlugins } } } }).migrateToLatest()
   if (result.error) throw result.error
 }

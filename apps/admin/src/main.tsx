@@ -63,7 +63,7 @@ function EntryGate({ setup, done }: { setup: boolean; done: () => void }) {
     </form></main></div>
 }
 
-type Plugin = { id: string; name: string; version: string; description: string; block: string; installed: boolean; active: boolean; requiresPostgres?: boolean; source?: string }
+type Plugin = { id: string; name: string; version: string; description: string; block: string; installed: boolean; active: boolean; requiresPostgres?: boolean; source?: string; server?: boolean }
 type Submission = { id: string; name?: string; email?: string; message?: string; rating?: number; receivedAt: string }
 type PluginAction = 'install' | 'enable' | 'disable' | 'uninstall'
 
@@ -100,7 +100,7 @@ function PluginStore({ refresh }: { refresh: () => Promise<void> }) {
         {plugin.installed ? <><button disabled={busy} onClick={() => apply(plugin, plugin.active ? 'disable' : 'enable')}>{plugin.active ? 'Disable' : 'Enable'}</button>
           <button disabled={busy} onClick={() => apply(plugin, 'uninstall')}>Uninstall</button>
           {plugin.active && plugin.requiresPostgres && <button disabled={busy} onClick={() => void run(async () => {
-            const submissions = await api<Submission[]>(`admin/${plugin.id}/inbox`)
+            const submissions = await api<Submission[]>(`admin/${plugin.server ? 'extensions/' : ''}${plugin.id}/inbox`)
             setInbox({ plugin, submissions })
           })}>{plugin.id === 'newsletter-signup' ? 'View subscribers' : 'Open inbox'}</button>}</>
           : <button className="primary" disabled={busy} onClick={() => apply(plugin, 'install')}>Install</button>}

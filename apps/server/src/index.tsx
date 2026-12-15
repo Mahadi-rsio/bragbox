@@ -12,10 +12,11 @@ import { secureHeaders } from 'hono/secure-headers'
 import { bodyLimit } from 'hono/body-limit'
 import { renderToReadableStream } from 'react-dom/server'
 import { z, ZodError } from 'zod'
-import { connect, migrate } from '../../../packages/database/src/index'
+import { connect, migrate, postgresDatabase } from '../../../packages/database/src/index'
 import { connectionEncryption, connectionInput, testConnection } from './plugin-connection'
 import { visitorPluginIds, visitorStorage } from '../../../plugins/visitor-forms/server'
 import { contactStorage } from '../../../plugins/contact-form/server'
+import { loadServerPlugin, migrateServerPlugin, signedEnvelope } from './server-plugin'
 import { downloadPlugin, registryCatalog, registryConfigured } from './plugin-registry'
 import { coreReleaseId, remotePluginId, type RemotePackage, availableBlocks, documentSchema, makeBlock, pluginCatalog, Layout, RenderBlock } from '../../../packages/sdk/src/index'
 
@@ -63,7 +64,8 @@ async function syncBundledPackages() {
     const current = previous?.package ? JSON.parse(previous.package) as RemotePackage : undefined
     const release = catalog.find(item => item.id === id)
     if (!release || current?.version === release.version) return
-    const pkg = await downloadPlugin(id, catalog)
+    const releasePackage = await downloadPlugin(id, catalog)
+    const pkg = releasePackage?.pkg
     if (!pkg || pkg.format !== 2) return
     const values = { package: JSON.stringify(pkg) }
     if (previous) {
@@ -107,7 +109,8 @@ app.use('/api/*', (c, next) => bodyLimit({
 app.use('/api/*', async (c, next) => {
   if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
     const origin = c.req.header('Origin')
-    const expectedType = isUpload(c.req.path, c.req.method) ? 'application/octet-stream' : formEndpoints.has(c.req.path) ? 'application/x-www-form-urlencoded' : 'application/json'
+    const extensionForm = /^\/api\/extensions\/r2-[a-z0-9-]+\/submit$/.test(c.req.path)
+    const expectedType = isUpload(c.req.path, c.req.method) ? 'application/octet-stream' : (formEndpoints.has(c.req.path) || extensionForm) ? 'application/x-www-form-urlencoded' : 'application/json'
     const type = c.req.header('Content-Type')?.split(';', 1)[0]?.trim()
     if (origin !== baseURL.origin || type !== expectedType) {
       return c.json({ error: 'Request origin or content type is invalid.' }, 403)
@@ -180,12 +183,13 @@ app.get('/api/admin/plugins', async c => {
   })
   const remote = new Map(releases.filter(item => remotePluginId.safeParse(item.id).success).map(release => [release.id, {
     id: release.id, name: release.name, version: release.version, description: release.description,
-    block: release.name, installed: false, active: false, source: 'R2'
+    block: release.name, installed: false, active: false, source: 'R2', requiresPostgres: !!release.server, server: !!release.server
   }]))
   for (const row of installed) {
     if (!row.package || !remotePluginId.safeParse(row.id).success) continue
-    const { id, name, version, description } = JSON.parse(row.package) as RemotePackage
-    remote.set(id, { id, name, version, description, block: name, installed: true, active: row.active === 1, source: 'R2' })
+    const { id, name, version, description, format } = JSON.parse(row.package) as RemotePackage
+    remote.set(id, { id, name, version, description, block: name, installed: true, active: row.active === 1, source: 'R2',
+      requiresPostgres: format === 3, server: format === 3 })
   }
   return c.json([...bundled, ...remote.values()])
 })
@@ -196,12 +200,14 @@ app.put('/api/admin/plugins/:id', async c => {
   if (!plugin && !remote) return c.json({ error: 'Plugin not found.' }, 404)
   const { action } = z.object({ action: z.enum(['install', 'enable', 'disable', 'uninstall']) }).parse(await c.req.json())
   let serialized: string | null = null
+  let executable: string | null = null
   if (action === 'install' && (remote || registryConfigured)) {
     if (await db.selectFrom('plugin').select('id').where('id', '=', id).executeTakeFirst()) return c.json({ ok: true })
     try {
-      const pkg = await downloadPlugin(id)
-      if (!pkg) return c.json({ error: 'Plugin not found in the R2 catalog.' }, 404)
-      serialized = JSON.stringify(pkg)
+      const release = await downloadPlugin(id)
+      if (!release) return c.json({ error: 'Plugin not found in the R2 catalog.' }, 404)
+      serialized = JSON.stringify(release.pkg)
+      if (release.envelope) executable = JSON.stringify(release.envelope)
     } catch { return c.json({ error: 'The R2 package could not be downloaded or verified.' }, 502) }
   }
   if (plugin?.requiresPostgres && (action === 'install' || action === 'enable')) {
@@ -211,8 +217,25 @@ app.put('/api/admin/plugins/:id', async c => {
     try { await withStorage<{ migrate: () => Promise<void>; close: () => Promise<void> }, void>(connect, storage => storage.migrate()) }
     catch { return c.json({ error: `${plugin.name} migrations failed. Check PostgreSQL connectivity and permission to create tables and indexes.` }, 503) }
   }
+  if (action === 'enable' && remote) {
+    const installed = await db.selectFrom('plugin').select('executable').where('id', '=', id).executeTakeFirst()
+    executable = installed?.executable ?? null
+  }
+  if (executable) {
+    const connection = await storedConnection()
+    if (!connection) return c.json({ error: 'Connect PostgreSQL before activating this server plugin.' }, 409)
+    try {
+      const plugin = await loadServerPlugin(signedEnvelope.parse(JSON.parse(executable)))
+      if (plugin.payload.id !== id) return c.json({ error: 'Plugin identity mismatch.' }, 422)
+      const database = postgresDatabase<never>(encryption.open(connection.credentials))
+      try { await migrateServerPlugin(database, plugin) }
+      finally { await database.destroy() }
+    } catch {
+      return c.json({ error: 'Server plugin verification or migration failed.' }, 502)
+    }
+  }
   if (action === 'install') {
-    try { await db.insertInto('plugin').values({ id, active: 1, package: serialized }).execute() }
+    try { await db.insertInto('plugin').values({ id, active: 1, package: serialized, executable }).execute() }
     catch (error) { if (!conflict(error)) throw error }
   } else if (action === 'uninstall') {
     await db.deleteFrom('plugin').where('id', '=', id).execute()
@@ -298,6 +321,29 @@ for (const plugin of visitorPluginIds) {
     } catch { return c.text('The form could not be submitted. Try again shortly.', 503) }
     const title = plugin === 'newsletter-signup' ? 'Thanks for signing up' : 'Thanks for your feedback'
     return c.html(`<!doctype html><html lang="en"><meta charset="utf-8"><title>${title}</title><main><h1>${title}</h1><p><a href="/">Return to the website</a></p></main></html>`)
+  })
+}
+for (const scope of ['public', 'admin'] as const) {
+  const prefix = scope === 'admin' ? '/api/admin/extensions' : '/api/extensions'
+  app.all(`${prefix}/:id/*`, async c => {
+    const { id } = c.req.param()
+    if (!remotePluginId.safeParse(id).success) return c.notFound()
+    const row = await db.selectFrom('plugin').select('executable').where('id', '=', id).where('active', '=', 1).executeTakeFirst()
+    if (!row?.executable) return c.notFound()
+    const site = await siteSettings()
+    const connection = await storedConnection()
+    if (!site || !connection) return c.json({ error: 'Plugin database unavailable.' }, 503)
+    try {
+      const plugin = await loadServerPlugin(signedEnvelope.parse(JSON.parse(row.executable)))
+      if (plugin.payload.id !== id) return c.notFound()
+      const database = postgresDatabase<never>(encryption.open(connection.credentials))
+      try {
+        const publicRoutes = new Hono().basePath(`/api/extensions/${id}`)
+        const adminRoutes = new Hono().basePath(`/api/admin/extensions/${id}`)
+        plugin.loaded.register({ db: database, siteId: site.owner, publicRoutes, adminRoutes })
+        return await (scope === 'admin' ? adminRoutes : publicRoutes).fetch(c.req.raw)
+      } finally { await database.destroy() }
+    } catch { return c.json({ error: 'Server plugin unavailable.' }, 503) }
   })
 }
 app.put('/api/admin/site', async c => {

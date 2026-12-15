@@ -58,3 +58,21 @@ Set `PLUGIN_REGISTRY_URL` to the HTTPS prefix serving these objects. Fly is conf
 Studio fetches the catalog through the server. Installing verifies the checksum, validates the manifest, and persists the package in the CMS database. The block becomes available without rebuilding or restarting Bragbox. Installed packages keep working if R2 is unreachable. Format 1 supports the declarative panel layout. Format 2 packages hold catalog metadata and block field definitions for Bragbox’s native renderers. Run `pnpm exec tsx scripts/build-plugin-catalog.ts` to generate them for every native plugin and the core block set. The build keeps the native React renderers, Hono routes, and database migrations in the application. R2 packages can select only the compatible built-in definitions assigned to their ID.
 
 When an R2 registry is configured, a new plugin installation downloads the verified release before running the plugin’s migrations. At startup, Bragbox imports the core definitions and backfills packages for existing installs. It keeps installed packages, saved blocks, and database records available during a registry outage. A deployment without a configured registry can still use its bundled plugins.
+
+## Release a signed server plugin
+
+Use [Launch Waitlist](../plugins/waitlist) as the reference. Its manifest uses format 3 and declares a signup block. Its self-contained ES module exports a default object with a `migrations` map and a synchronous `register({ db, siteId, publicRoutes, adminRoutes })` function. Define each migration with a stable name and an asynchronous `up(db)` function. The host runs Kysely migrations in the site's configured PostgreSQL database and tracks them separately by plugin ID. Use site-specific keys and filters for stored records.
+
+Register visitor routes on `publicRoutes` and administrator routes on `adminRoutes`. For a plugin ID such as `r2-launch-waitlist`, these are mounted under `/api/extensions/r2-launch-waitlist` and `/api/admin/extensions/r2-launch-waitlist`. The signup block posts URL-encoded data to `/submit`. Studio calls `GET /inbox` on the administrator router and displays the returned records. Validate all request data and await database work before returning the response.
+
+Generate an Ed25519 publisher key, keep its private PEM outside the repository, and configure Bragbox with the base64-encoded DER public key. `PLUGIN_SIGNING_PUBLIC_KEYS` accepts comma-separated keys for publisher rotation. The key grants trust to code that runs with the application's process privileges.
+
+```sh
+openssl genpkey -algorithm ED25519 -out /secure/publisher.pem
+openssl pkey -in /secure/publisher.pem -pubout -outform DER | openssl base64 -A
+pnpm exec tsx scripts/sign-server-plugin.ts plugins/waitlist /secure/publisher.pem
+```
+
+Upload the generated package from `plugins/r2/packages/<id>/<version>.json`, then publish `plugins/r2/catalog-v3.json`. Install the plugin in Studio after configuring its PostgreSQL connection. Bragbox verifies the release checksum and Ed25519 signature, loads the module, applies its migrations, and enables its routes without restarting. It stores the verified package in the CMS database for use during an R2 outage. Disabling or uninstalling the plugin removes route access and retains its PostgreSQL records.
+
+Use a self-contained module because the runtime loads its signed bytes directly. The host supplies the Hono routers and Kysely connection through the registration contract. Rebuild and sign a new immutable package version when releasing changes.

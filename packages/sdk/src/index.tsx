@@ -269,7 +269,17 @@ const nativePackage = remoteRelease.extend({
   }).strict()).min(1).max(16)
 }).strict()
 
-export const remotePackageSchema = z.discriminatedUnion('format', [panelPackage, nativePackage])
+export const serverPluginManifest = remoteRelease.extend({
+  id: remotePluginId,
+  format: z.literal(3),
+  block: z.object({
+    layout: z.literal('signup'),
+    title: remoteField,
+    description: remoteField,
+    button: remoteField
+  }).strict()
+})
+export const remotePackageSchema = z.discriminatedUnion('format', [panelPackage, nativePackage, serverPluginManifest])
 export type RemotePackage = z.infer<typeof remotePackageSchema>
 
 export function nativeDefinitions(id: string) {
@@ -278,7 +288,7 @@ export function nativeDefinitions(id: string) {
 }
 
 export function compatiblePackage(pkg: RemotePackage) {
-  if (pkg.format === 1) return true
+  if (pkg.format !== 2) return true
   const expected = nativeDefinitions(pkg.id)
   return pkg.blocks.length === expected.length && expected.every(definition => {
     const matches = pkg.blocks.filter(block => block.name === definition.name && block.version === definition.version)
@@ -307,6 +317,25 @@ function remoteBlock(plugin: z.infer<typeof panelPackage>) {
   })
 }
 
+function serverPluginBlock(plugin: z.infer<typeof serverPluginManifest>) {
+  const { title, description, button } = plugin.block
+  return defineBlock({
+    name: `${plugin.id}/signup`, label: plugin.name, version: 1,
+    fields: {
+      title: { ...title, type: 'text' },
+      description: { ...description, type: 'textarea' },
+      button: { ...button, type: 'text' }
+    },
+    render: props => <form className="site-contact" method="post" action={`/api/extensions/${plugin.id}/submit`}>
+      {props.title && <h2>{props.title}</h2>}
+      {props.description && <p className="site-copy">{props.description}</p>}
+      <label>Email<input name="email" type="email" autoComplete="email" required maxLength={254} /></label>
+      <label hidden>Leave empty<input name="website" tabIndex={-1} autoComplete="off" /></label>
+      <button className="site-button" type="submit">{props.button || 'Join'}</button>
+    </form>
+  })
+}
+
 export function availableBlocks(activePlugins: readonly string[] = [], remotePackages: readonly RemotePackage[] = []): typeof registry {
   const definitions = [...registry, ...pluginCatalog.filter(plugin => activePlugins.includes(plugin.id)).map(plugin => plugin.block)]
   const downloaded = remotePackages.flatMap(pkg => pkg.format === 2 ? pkg.blocks : [])
@@ -315,7 +344,11 @@ export function availableBlocks(activePlugins: readonly string[] = [], remotePac
       const block = downloaded.find(item => item.name === definition.name && item.version === definition.version)
       return block ? { ...definition, label: block.label, fields: block.fields } : definition
     }),
-    ...remotePackages.flatMap(pkg => pkg.format === 1 ? [remoteBlock(pkg)] : [])
+    ...remotePackages.flatMap<(typeof registry)[number]>(pkg => {
+      if (pkg.format === 1) return [remoteBlock(pkg)]
+      if (pkg.format === 3) return [serverPluginBlock(pkg)]
+      return []
+    })
   ]
 }
 

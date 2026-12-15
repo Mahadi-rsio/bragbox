@@ -23,9 +23,11 @@ See the [plugin authoring guide](docs/plugin-development.md) and [deployment ins
 
 - [x] Versioned R2 releases for every current plugin and core block definition. Existing installations are backfilled on startup.
 
+- [x] Signed R2 server packages with publisher-key verification, PostgreSQL migrations, public and administrator routes, and a Launch Waitlist example.
+
 ## Planned
 
-- [ ] Expand the R2 release format with more block layouts, version upgrades, and trusted executable plugins with migrations and rollback.
+- [ ] Expand the R2 release format with more block layouts, in-place version upgrades and rollback.
 - [ ] Add an extension SDK for independent packages, including route, settings, and hook registration.
 - [ ] Expand the builder with nested and reusable blocks and per-breakpoint styles.
 - [ ] Add user roles, permission management, and SMTP password reset.
