@@ -250,7 +250,11 @@ function Tabs({ children: First, secondary: Second, firstLabel, secondLabel, edi
 
 function InstalledAuthBlock(props: Parameters<typeof MarketplaceBlock>[0]) {
   const runtime = useContext(RuntimeContext)
-  return runtime && !runtime.readOnly ? null : <MarketplaceBlock {...props} />
+  if (!runtime || runtime.readOnly) return <MarketplaceBlock {...props} />
+  return <Card className="simple-auth mx-auto mt-8 max-w-md">
+    <h2>You're signed in</h2>
+    <p>Signed in as <strong>{runtime.user.name}</strong>.</p>
+  </Card>
 }
 
 function InstalledFormBlock({ slugId, ...props }: Parameters<typeof MarketplaceBlock>[0] & { slugId: string }) {

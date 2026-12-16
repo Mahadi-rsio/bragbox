@@ -118,7 +118,7 @@
 .app-block-drawer-item > :first-child { touch-action: none; }
 
 .simple-auth{border-top:4px solid #6da34e;padding:clamp(1.1rem,5vw,2rem)}
-.simple-auth h1{margin:0 0 .35rem;color:#163d33;font-size:clamp(1.6rem,5vw,2rem);line-height:1.15;letter-spacing:-.035em}
+.simple-auth :is(h1,h2){margin:0 0 .35rem;color:#163d33;font-size:clamp(1.6rem,5vw,2rem);line-height:1.15;letter-spacing:-.035em}
 .simple-auth > p{margin:0 0 1rem;color:#4b6258}
 .simple-auth form{margin-top:1rem}
 .simple-auth form button{min-height:2.75rem;background:#163d33;color:white}
