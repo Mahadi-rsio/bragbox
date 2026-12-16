@@ -69,8 +69,8 @@ test('a standalone Studio installs trusted code, publishes a form, and retains s
     await (await getMigrations({ database: { db, type }, secret, baseURL: baseURL.origin, emailAndPassword: { enabled: true } })).runMigrations()
     let app = boot()
     let cookie = ''
-    const request = (url: string, method = 'GET', body?: unknown, admin = false) => app.request(url, {
-      method, headers: { Origin: baseURL.origin, ...(admin ? { Cookie: cookie } : {}), 'Content-Type': 'application/json' },
+    const request = (url: string, method = 'GET', body?: unknown, admin: boolean | string = false) => app.request(url, {
+      method, headers: { Origin: baseURL.origin, ...(admin ? { Cookie: typeof admin === 'string' ? admin : cookie } : {}), 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body)
     })
     const credentials = { email: 'owner@example.test', password: 'independent-password-for-integration' }
@@ -99,14 +99,32 @@ test('a standalone Studio installs trusted code, publishes a form, and retains s
     document.screens[0].nodes = [{ id: 'contact-node', type: 'market:' + path + '/contact', props: { title: 'Contact us' } }]
     const form = '/api/public/forms/contact/contact-node'
     expect((await request(form)).status).toBe(404)
-    expect(await (await request('/api/apps/contact')).json()).toEqual({ error: 'Application access unavailable.' })
+    expect((await request('/api/apps/contact')).status).toBe(404)
     expect((await request('/api/admin/apps/' + id, 'PUT', { version: entry.version, publish: true, document }, true)).status).toBe(200)
     const signedOut = await request('/api/apps/contact')
     expect(signedOut.status).toBe(401)
-    expect(await signedOut.json()).toEqual({ error: 'Application access unavailable.', signIn: document.shared[0].props })
-    expect((await request('/api/apps/contact', 'GET', undefined, true)).status).toBe(200)
+    expect(await signedOut.json()).toEqual({ error: 'Sign in to this app.', signIn: document.shared[0].props })
+    expect((await request('/api/apps/contact', 'GET', undefined, true)).status).toBe(401)
+    const appLogin = await request('/api/apps/contact/auth/sign-in/email', 'POST', credentials)
+    expect(appLogin.status).toBe(200)
+    const appCookies = appLogin.headers.getSetCookie()
+    expect(appCookies[0]).toContain('Path=/api/apps/contact')
+    const appCookie = appCookies.map(value => value.split(';')[0]).join('; ')
+    expect((await request('/api/apps/contact', 'GET', undefined, appCookie)).status).toBe(200)
+    expect((await request('/api/admin/apps', 'GET', undefined, appCookie)).status).toBe(401)
+    const other = await (await request('/api/admin/apps', 'POST', { title: 'Other app', slug: 'other', template: 'blank' }, true)).json() as { id: string }
+    expect((await request('/api/admin/apps/' + other.id, 'PUT', { version: 1, publish: true, document }, true)).status).toBe(200)
+    expect((await request('/api/apps/other', 'GET', undefined, appCookie)).status).toBe(401)
+    expect((await request('/api/apps/contact/auth/sign-out', 'POST', {}, appCookie)).status).toBe(200)
+    expect((await request('/api/apps/contact', 'GET', undefined, appCookie)).status).toBe(401)
+    expect((await request('/api/admin/apps', 'GET', undefined, true)).status).toBe(200)
     expect((await request(authPlugin, 'PUT', { action: 'disable' }, true)).status).toBe(200)
-    expect(await (await request('/api/apps/contact')).json()).toEqual({ error: 'Application access unavailable.' })
+    expect(await (await request('/api/apps/contact')).json()).toEqual({ error: 'Sign in to this app.' })
+    const updated = await (await request('/api/admin/apps/' + id, 'GET', undefined, true)).json() as { version: number }
+    document.shared = []
+    expect((await request('/api/admin/apps/' + id, 'PUT', { version: updated.version, publish: true, document }, true)).status).toBe(200)
+    expect(await (await request('/api/apps/contact')).json()).toMatchObject({ user: null, role: 'guest', members: [] })
+    expect((await request('/api/apps/contact/query/private')).status).toBe(401)
     expect(await (await request('/forms/contact/contact-node')).text()).toContain('Send message')
     const { token } = await (await request(form)).json() as { token: string }
     const values = { name: 'Jane Doe', email: 'JANE@example.com', message: 'Hello from Docker.' }

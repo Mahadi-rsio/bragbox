@@ -1,3 +1,4 @@
+import { appRequest } from './app-request'
 import { releasePath, type BlockRelease } from '../../../packages/sdk/src/marketplace'
 import { MarketplaceBlock } from './marketplace-block'
 import { simpleAuthRelease } from '../../../packages/sdk/src/simple-auth'
@@ -10,8 +11,8 @@ import { Badge, Button, Card, Dialog, Input } from './app-ui'
 export type Runtime = {
   document: Application
   slug: string
-  role: 'manager' | 'member'
-  user: { id: string; name: string }
+  role: 'manager' | 'member' | 'guest'
+  user: { id: string; name: string } | null
   members: { id: string; name: string }[]
   readOnly: boolean
   recordId: string
@@ -67,8 +68,8 @@ const slot = { children: { type: 'slot' as const } }
 function binding(value: string, runtime: Runtime | null) {
   if (!runtime) return value
   return value.replace(/\{\{\s*(state\.[a-z0-9_-]+|user\.(?:id|name)|route\.id|role\.manager|result\.[a-z0-9_-]+\.[a-z0-9_-]+)\s*\}\}/gi, (_, path: string) => {
-    if (path === 'user.id') return runtime.user.id
-    if (path === 'user.name') return runtime.user.name
+    if (path === 'user.id') return runtime.user?.id ?? ''
+    if (path === 'user.name') return runtime.user?.name ?? ''
     if (path === 'route.id') return runtime.recordId
     if (path === 'role.manager') return String(runtime.role === 'manager')
     return String(runtime.state[path.startsWith('state.') ? path.slice(6) : path] ?? '')
@@ -128,7 +129,7 @@ function CollectionList({ query, detailPath, filterKey, columns }: { query: stri
   const [result, setResult] = useState<{ rows: RecordRow[]; more: boolean }>()
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
-  const fetchRows = runtime?.query
+  const fetchRows = runtime?.role === 'guest' ? undefined : runtime?.query
   useEffect(() => { setPage(1) }, [filter])
   useEffect(() => {
     if (!fetchRows || runtime?.readOnly) return
@@ -140,6 +141,7 @@ function CollectionList({ query, detailPath, filterKey, columns }: { query: stri
     return () => { live = false }
   }, [fetchRows, query, filter, page, retry, runtime?.revision, runtime?.readOnly])
   if (!runtime || runtime.readOnly) return <Card>Collection list</Card>
+  if (runtime.role === 'guest') return null
   if (error) return <Card><p role="alert">{error}</p><Button onClick={() => setRetry(retry + 1)}>Retry</Button></Card>
   if (!result) return <p role="status">Loading records…</p>
   if (!result.rows.length && page === 1) return <Card>No records match this view.</Card>
@@ -168,7 +170,7 @@ function RecordForm({ collection, action, removeAction, record, submitLabel, rem
   const id = record ? runtime?.recordId : undefined
   const [row, setRow] = useState<RecordRow>()
   const [error, setError] = useState('')
-  const fetchRow = runtime?.row
+  const fetchRow = runtime?.role === 'guest' ? undefined : runtime?.row
   useEffect(() => {
     if (!id || !fetchRow || runtime?.readOnly) return
     let live = true
@@ -177,6 +179,7 @@ function RecordForm({ collection, action, removeAction, record, submitLabel, rem
   }, [fetchRow, id, collection, runtime?.readOnly, runtime?.revision])
   const fields = runtime?.document.collections.find(item => item.id === collection)?.fields
   if (!runtime || runtime.readOnly) return <Card>Collection form</Card>
+  if (runtime.role === 'guest') return null
   if (error) return <p role="alert">{error}</p>
   if (record && !id) return <p role="status">Select a record first.</p>
   if (id && !row) return <p role="status">Loading record…</p>
@@ -251,9 +254,13 @@ function Tabs({ children: First, secondary: Second, firstLabel, secondLabel, edi
 function InstalledAuthBlock(props: Parameters<typeof MarketplaceBlock>[0]) {
   const runtime = useContext(RuntimeContext)
   if (!runtime || runtime.readOnly) return <MarketplaceBlock {...props} />
+  if (!runtime.user) return null
   return <Card className="simple-auth mx-auto mt-8 max-w-md">
     <h2>You're signed in</h2>
     <p>Signed in as <strong>{runtime.user.name}</strong>.</p>
+    <Button variant="outline" onClick={() => void appRequest(`/apps/${encodeURIComponent(runtime.slug)}/auth/sign-out`, 'POST', {}).then(() => location.reload())}>
+      Sign out of this app
+    </Button>
   </Card>
 }
 

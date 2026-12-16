@@ -47,6 +47,7 @@ export type AppAction = z.infer<typeof action>
 const unique = (values: string[]) => new Set(values).size === values.length
 export const applicationSchema = z.object({
   version: z.literal(1),
+  visibility: z.enum(['public', 'members']).optional(),
   screens: z.array(z.object({ path, title: z.string().min(1).max(120), nodes: z.array(node).max(100) })).min(1).max(50),
   shared: z.array(node).max(100).default([]),
   state: z.array(z.object({ key, scope: z.enum(['screen', 'session', 'url']), initial: scalar })).max(100),

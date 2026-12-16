@@ -20,7 +20,8 @@ type Context = {
   sqlite: boolean
   d1?: D1Database
   owner: () => Promise<string | undefined>
-  session: (headers: Headers) => Promise<Session | undefined>
+  auth: (id: string, slug: string, request: Request) => Promise<Response>
+  session: (id: string, slug: string, headers: Headers) => Promise<Session | undefined>
   connection: () => Promise<string | undefined>
   blocks: () => Promise<{ marketplaceBlocks: BlockRelease[] }>
   marketplaceAction?: (release: string, operation: string, input: unknown) => Promise<unknown>
@@ -97,24 +98,37 @@ export function applications(ctx: Context) {
     try { return await action(database) }
     finally { await database.destroy() }
   }
+  const bySlug = (appSlug: string) => db.selectFrom('application').selectAll().where('slug', '=', appSlug).executeTakeFirst()
+  async function membership(appId: string, userId: string) {
+    return userId === await ctx.owner() ? { role: 'manager' as const } : db.selectFrom('app_member').select('role')
+      .where('appId', '=', appId).where('userId', '=', userId).executeTakeFirst()
+  }
   async function access(appSlug: string, headers: Headers) {
-    const user = await ctx.session(headers)
-    if (!user) return { error: 401 as const }
-    const app = await db.selectFrom('application').selectAll().where('slug', '=', appSlug).executeTakeFirst()
+    const app = await bySlug(appSlug)
     if (!app?.live) return { error: 404 as const }
-    const membership = user.id === await ctx.owner() ? { role: 'manager' as const } : await db.selectFrom('app_member').select('role')
-      .where('appId', '=', app.id).where('userId', '=', user.id).executeTakeFirst()
-    if (!membership) return { error: 403 as const }
-    return { app, user, role: membership.role, document: applicationSchema.parse(JSON.parse(app.live)) }
+    const user = await ctx.session(app.id, app.slug, headers)
+    if (!user) return { error: 401 as const }
+    const member = await membership(app.id, user.id)
+    if (!member) return { error: 403 as const }
+    return { app, user, role: member.role, document: applicationSchema.parse(JSON.parse(app.live)) }
+  }
+
+  function authBlock(document: Application) {
+    const nodes = [...document.shared, ...document.screens.flatMap(screen => screen.nodes)]
+    for (let index = 0; index < nodes.length; index++) {
+      const node = nodes[index]
+      if (node.type === `market:${simpleAuthRelease}/${simpleAuthBlock}`) return node
+      if (node.slots) nodes.push(...node.slots.children, ...(node.slots.secondary ?? []))
+    }
   }
 
   router.get('/api/admin/apps', async c => c.json(await db.selectFrom('application').select(['id', 'slug', 'title', 'version', 'live']).execute()))
   router.post('/api/admin/apps', async c => {
     const { template, ...input } = appData.extend({ template: z.enum(['task-manager', 'blank']).default('task-manager') }).parse(await c.req.json())
     const id = randomUUID()
-    await db.insertInto('application').values({ ...input, id, draft: JSON.stringify(template === 'task-manager' ? taskTemplate() : {
+    await db.insertInto('application').values({ ...input, id, draft: JSON.stringify({ ...(template === 'task-manager' ? taskTemplate() : {
       version: 1, screens: [{ path: '/', title: 'Home', nodes: [] }], shared: [], state: [], collections: [], queries: {}, actions: {}
-    }), live: null, version: 1 }).execute()
+    } as const), visibility: 'public' }), live: null, version: 1 }).execute()
     return c.json({ id }, 201)
   })
   router.get('/api/admin/apps/:id', async c => {
@@ -190,7 +204,7 @@ export function applications(ctx: Context) {
       .selectAll('app_invite').where('tokenHash', '=', tokenHash).where('application.slug', '=', c.req.param('slug'))
       .where('expiresAt', '>', new Date().toISOString()).executeTakeFirst()
     if (!invite) return c.json({ error: 'Invite is invalid or expired.' }, 404)
-    const user = await ctx.session(c.req.raw.headers)
+    const user = await ctx.session(invite.appId, c.req.param('slug'), c.req.raw.headers)
     if (user && user.email.toLowerCase() !== invite.email) return c.json({ error: 'Sign in with the invited email.' }, 403)
     if (!user && await db.selectFrom('user').select('id').where('email', '=', invite.email).executeTakeFirst())
       return c.json({ error: 'Sign in with your existing account to accept this invite.', email: invite.email }, 409)
@@ -214,25 +228,33 @@ export function applications(ctx: Context) {
     })
     return accepted ? c.json({ email: invite.email, accepted: true }) : c.json({ error: 'Invite already used.' }, 409)
   })
+  router.post('/api/apps/:slug/auth/sign-in/email', async c => {
+    const app = await bySlug(c.req.param('slug'))
+    if (!app?.live) return c.notFound()
+    // Better Auth validates passwords and limits attempts. The app still checks
+    // membership on every protected request, including after a successful login.
+    return ctx.auth(app.id, app.slug, c.req.raw)
+  })
+  router.post('/api/apps/:slug/auth/sign-out', async c => {
+    const app = await bySlug(c.req.param('slug'))
+    if (!app?.live) return c.notFound()
+    return ctx.auth(app.id, app.slug, c.req.raw)
+  })
   router.get('/api/apps/:slug', async c => {
     const current = await access(c.req.param('slug'), c.req.raw.headers)
     if (current.error === 401) {
-      c.header('Cache-Control', 'no-store')
-      const app = await db.selectFrom('application').select('live').where('slug', '=', c.req.param('slug')).executeTakeFirst()
-      if (app?.live) {
-        const document = applicationSchema.parse(JSON.parse(app.live))
-        const nodes = [...document.shared, ...document.screens.flatMap(screen => screen.nodes)]
-        for (let index = 0; index < nodes.length; index++) {
-          const node = nodes[index]
-          if (node.type === `market:${simpleAuthRelease}/${simpleAuthBlock}`) {
-            const { marketplaceBlocks } = await ctx.blocks()
-            if (marketplaceBlocks.some(pack => releasePath(pack) === simpleAuthRelease)) {
-              return c.json({ error: 'Application access unavailable.', signIn: simpleAuthSettings.parse(node.props) }, 401)
-            }
-            break
-          }
-          if (node.slots) nodes.push(...node.slots.children, ...(node.slots.secondary ?? []))
-        }
+      const app = await bySlug(c.req.param('slug'))
+      if (!app?.live) return c.notFound()
+      const document = applicationSchema.parse(JSON.parse(app.live))
+      const block = authBlock(document)
+      const blocks = await ctx.blocks()
+      if (block) {
+        const installed = blocks.marketplaceBlocks.some(pack => releasePath(pack) === simpleAuthRelease)
+        return c.json({ error: 'Sign in to this app.',
+          ...(installed && { signIn: simpleAuthSettings.parse(block.props) }) }, 401)
+      }
+      if (document.visibility === 'public' && !c.req.query('signin')) {
+        return c.json({ title: app.title, document, user: null, role: 'guest', members: [], ...blocks })
       }
     }
     if (current.error) return c.json({ error: 'Application access unavailable.' }, current.error)

@@ -3,7 +3,7 @@ import type { AppNode } from '../../../packages/sdk/src/application'
 import type { MarketplaceStorage } from './marketplace-storage'
 import { studioMarketplace, type MarketplaceService } from './marketplace'
 import { applications } from './applications'
-import { randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { betterAuth } from 'better-auth'
 import { hashPassword } from 'better-auth/crypto'
 import { Hono } from 'hono'
@@ -50,6 +50,15 @@ export function createApp({ db, type, secret, bootstrap, baseURL, media, d1, mar
     database: { db, type }, secret, baseURL: baseURL.origin, telemetry: { enabled: false },
     emailAndPassword: { enabled: true }
   })
+  function applicationAuth(id: string, slug: string) {
+    const path = `/api/apps/${slug}`
+    return betterAuth({
+      database: { db, type }, baseURL: baseURL.origin, basePath: path + '/auth',
+      secret: createHmac('sha256', secret).update('application-session:' + id).digest('hex'),
+      emailAndPassword: { enabled: true }, telemetry: { enabled: false },
+      advanced: { cookiePrefix: 'bragbox-app', defaultCookieAttributes: { path } }
+    })
+  }
   const encryption = connectionEncryption(secret)
 
   const themes = z.enum(['default', 'minimal'])
@@ -169,8 +178,9 @@ export function createApp({ db, type, secret, bootstrap, baseURL, media, d1, mar
     db, d1, sqlite: type === 'sqlite',
     blocks: async () => ({ marketplaceBlocks: await marketplaceBlocks() }),
     owner: async () => (await siteSettings())?.owner,
-    session: async headers => {
-      const user = (await auth.api.getSession({ headers }))?.user
+    auth: (id, slug, request) => applicationAuth(id, slug).handler(request),
+    session: async (id, slug, headers) => {
+      const user = (await applicationAuth(id, slug).api.getSession({ headers }))?.user
       return user && { id: user.id, email: user.email, name: user.name }
     },
     connection: async () => {

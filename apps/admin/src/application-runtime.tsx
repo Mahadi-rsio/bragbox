@@ -35,6 +35,7 @@ function SignIn({ slug, refresh, settings }: { slug: string; refresh: () => void
   function finish() {
     const url = new URL(location.href)
     url.searchParams.delete('invite')
+    url.searchParams.delete('signin')
     history.replaceState(null, '', url)
     refresh()
   }
@@ -47,7 +48,7 @@ function SignIn({ slug, refresh, settings }: { slug: string; refresh: () => void
     try {
       const password = String(data.get('password'))
       if (token && needsAccount) await appRequest(`/apps/${slug}/invite`, 'POST', { token, name: data.get('name'), password })
-      await appRequest('/auth/sign-in/email', 'POST', { email, password })
+      await appRequest(`/apps/${slug}/auth/sign-in/email`, 'POST', { email, password })
       if (token && !needsAccount) await appRequest(`/apps/${slug}/invite`, 'POST', { token })
       finish()
     } catch (error) { setError((error as Error).message) }
@@ -73,7 +74,7 @@ function Published({ slug, screenPath, data }: { slug: string; screenPath: strin
   const [state, setState] = useState<Record<string, Scalar>>(() => Object.fromEntries(document.state.map(variable => {
     const initial = variable.initial
     const stored = variable.scope === 'url' ? search.get(variable.key)
-      : variable.scope === 'session' ? sessionStorage.getItem(`bragbox:${user.id}:${slug}:${variable.key}`) : null
+      : variable.scope === 'session' ? sessionStorage.getItem(`bragbox:${user?.id ?? 'guest'}:${slug}:${variable.key}`) : null
     const value = stored === null ? initial : variable.scope === 'session' ? JSON.parse(stored) as Scalar
       : typeof initial === 'number' ? (Number.isFinite(Number(stored)) ? Number(stored) : initial)
       : typeof initial === 'boolean' ? stored === 'true' : stored
@@ -86,7 +87,7 @@ function Published({ slug, screenPath, data }: { slug: string; screenPath: strin
   function set(key: string, value: Scalar) {
     setState(previous => ({ ...previous, [key]: value }))
     const variable = document.state.find(item => item.key === key)
-    if (variable?.scope === 'session') sessionStorage.setItem(`bragbox:${user.id}:${slug}:${key}`, JSON.stringify(value))
+    if (variable?.scope === 'session') sessionStorage.setItem(`bragbox:${user?.id ?? 'guest'}:${slug}:${key}`, JSON.stringify(value))
     if (variable?.scope === 'url') {
       const url = new URL(location.href)
       if (value === null || value === '') url.searchParams.delete(key)
@@ -140,9 +141,8 @@ function Published({ slug, screenPath, data }: { slug: string; screenPath: strin
   if (!screen) return <Card><h1>Screen unavailable</h1><a href={`/apps/${slug}/`}>Go to the app home</a></Card>
   return <RuntimeContext.Provider value={{ document, slug, state, set, query, row, action, revision, user, role, members,
     readOnly: false, recordId: search.get('id') ?? '' }}>
-    <header className="mb-4 flex items-center justify-between gap-4"><strong>{data.title}</strong>
-      <Button variant="outline" onClick={() => void appRequest('/auth/sign-out', 'POST', {}).then(() => location.reload())}>Sign out</Button>
-    </header>
+    {role === 'guest' && document.collections.length > 0 &&
+      <a href="?signin=1">Sign in to this app</a>}
     {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
     {pending && <p role="status">Working…</p>}
     <main className="app-screen"><Render config={config} data={toPuck(appScreenNodes(document.shared, screen.nodes))} /></main>
@@ -155,13 +155,18 @@ export default function ApplicationRuntime() {
   const [data, setData] = useState<PublishedApp>()
   const [error, setError] = useState<{ status?: number; message: string; data?: { signIn?: SimpleAuthSettings } }>()
   async function refresh() {
-    try { setData(await appRequest<PublishedApp>(`/apps/${encodeURIComponent(slug)}`)); setError(undefined) }
+    try {
+      const params = new URLSearchParams(location.search)
+      const signIn = params.has('invite') || params.has('signin')
+      setData(await appRequest<PublishedApp>(`/apps/${encodeURIComponent(slug)}${signIn ? '?signin=1' : ''}`))
+      setError(undefined)
+    }
     catch (error) { setError(error as Error & { status?: number; data?: { signIn?: SimpleAuthSettings } }) }
   }
   useEffect(() => { void refresh() }, [slug])
   const canSignIn = error?.status === 401 || (error?.status === 403 && new URLSearchParams(location.search).has('invite'))
   return <div className="app-surface">{data ? <Published slug={slug} screenPath={screenPath} data={data} /> : canSignIn
     ? <SignIn slug={slug} refresh={() => void refresh()} settings={error?.data?.signIn} />
-    : error ? <Card><h1>App unavailable</h1><p role="alert">{error.message}</p><Button variant="outline" onClick={() => void appRequest('/auth/sign-out', 'POST', {}).then(() => location.reload())}>Sign out</Button></Card>
+    : error ? <Card><h1>App unavailable</h1><p role="alert">{error.message}</p><Button variant="outline" onClick={() => void appRequest(`/apps/${encodeURIComponent(slug)}/auth/sign-out`, 'POST', {}).then(() => location.reload())}>Switch app account</Button></Card>
       : <p role="status">Loading app…</p>}</div>
 }

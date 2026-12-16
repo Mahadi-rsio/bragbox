@@ -53,6 +53,7 @@ try {
   assert.match(await (await request('/apps/starter/', 200)).text(), /id="root"/)
   const live = await (await request('/api/apps/starter', 200)).json()
   assert.equal(live.document.screens[0].nodes[0].props.text, 'Published on Workers')
+  assert.equal(live.role, 'guest')
   const invite = await (await request('/api/admin/apps/' + entry.id + '/invites', 201, 'POST', {
     email: 'member@example.test', role: 'member'
   })).json()
@@ -60,7 +61,7 @@ try {
   const member = { email: 'member@example.test', password: 'worker-member-password' }
   await request('/api/apps/starter/invite', 200, 'POST', { token, name: 'Member', password: member.password }, 'application/json', null)
   await request('/api/apps/starter/invite', 404, 'POST', { token }, 'application/json', null)
-  const memberSignIn = await request('/api/auth/sign-in/email', 200, 'POST', member, 'application/json', null)
+  const memberSignIn = await request('/api/apps/starter/auth/sign-in/email', 200, 'POST', member, 'application/json', null)
   const memberCookie = memberSignIn.headers.get('set-cookie').split(';')[0]
   await request('/api/apps/starter', 200, 'GET', undefined, 'application/json', memberCookie)
   await request('/api/admin/apps', 401, 'GET', undefined, 'application/json', memberCookie)
