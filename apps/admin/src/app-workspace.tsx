@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { ArrowLeft, ArrowUpRight, Braces, History, PanelsTopLeft, Users } from 'lucide-react'
-import { Puck, Render, type Data } from '@puckeditor/core'
+import type { BlockRelease } from '../../../packages/sdk/src/marketplace'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { ArrowLeft, ArrowUpRight, Braces, Ellipsis, Eye, History, PanelsTopLeft, Pencil, Plus, Users } from 'lucide-react'
+import { Puck, Render, usePuck, type Data } from '@puckeditor/core'
 import '@puckeditor/core/puck.css'
 import { applicationSchema, type Application } from '../../../packages/sdk/src/application'
-import type { RemotePackage } from '../../../packages/sdk/src/index'
 import { appConfig, appScreenNodes, fromPuck, RuntimeContext, toPuck } from './app-config'
 import { appRequest } from './app-request'
 import { ActionsPanel, DataPanel, StatePanel } from './app-panels'
@@ -12,7 +12,7 @@ import './application.css'
 
 type AppEntry = { id: string; title: string; slug: string; live: string | null; version: number }
 type AppDraft = AppEntry & { draft: string }
-type Props = { activePlugins: string[]; remotePackages: RemotePackage[] }
+type Props = { marketplaceBlocks?: BlockRelease[] }
 
 function JsonPanel({ title, value, apply }: { title: string; value: unknown; apply: (value: unknown) => void }) {
   const [edited, setEdited] = useState<string>()
@@ -35,10 +35,31 @@ const editorViews = [
 ] as const
 const logicViews = ['Data', 'State', 'Actions', 'Advanced JSON'] as const
 
-function AppEditor({ entry, activePlugins, remotePackages, close }: Props & { entry: AppDraft; close: () => void }) {
+function BlockDrawerItem({ name, children }: { name: string; children: ReactNode }) {
+  const { appState, config, dispatch, getPermissions } = usePuck()
+  const label = config.components[name]?.label ?? name
+  if (!getPermissions({ type: name }).insert) return <>{children}</>
+  return <div className="app-block-drawer-item">
+    {children}
+    <button type="button" aria-label={`Add ${label}`} title={`Add ${label}`}
+      onPointerDown={event => event.stopPropagation()} onMouseDown={event => event.stopPropagation()}
+      onClick={event => {
+        event.stopPropagation()
+        dispatch({
+          type: 'insert', componentType: name,
+          destinationZone: 'root:default-zone', destinationIndex: appState.data.content.length
+        })
+      }}>
+      <Plus size={16} aria-hidden="true" />
+    </button>
+  </div>
+}
+
+function AppEditor({ entry, marketplaceBlocks, close }: Props & { entry: AppDraft; close: () => void }) {
   const [document, setDocument] = useState(() => applicationSchema.parse(JSON.parse(entry.draft)))
   const [view, setView] = useState<(typeof editorViews)[number]['name']>('Design')
   const [logicView, setLogicView] = useState<(typeof logicViews)[number]>('Data')
+  const screenMenu = useRef<HTMLDetailsElement>(null)
   const [addingScreen, setAddingScreen] = useState(false)
   const [screenPath, setScreenPath] = useState('/')
   const [preview, setPreview] = useState(false)
@@ -54,8 +75,7 @@ function AppEditor({ entry, activePlugins, remotePackages, close }: Props & { en
   const [published, setPublished] = useState(!!entry.live)
   const nodes = screenPath === '@shared' ? document.shared : document.screens.find(item => item.path === screenPath)?.nodes ?? []
   const [puckKey, setPuckKey] = useState(0)
-  const config = useMemo(() => appConfig(activePlugins, remotePackages,
-    [document.shared, ...document.screens.map(screen => screen.nodes)]), [screenPath, puckKey, activePlugins, remotePackages])
+  const config = useMemo(() => appConfig([document.shared, ...document.screens.map(screen => screen.nodes)], marketplaceBlocks), [screenPath, puckKey, marketplaceBlocks])
   const initial = useMemo(() => toPuck(nodes), [screenPath, puckKey])
   const serialized = JSON.stringify(document)
   const dirty = saved.current !== serialized
@@ -139,7 +159,7 @@ function AppEditor({ entry, activePlugins, remotePackages, close }: Props & { en
     setDocument(result.data)
   }
 
-  const previewConfig = useMemo(() => appConfig(activePlugins, remotePackages, [document.shared, nodes]), [preview, screenPath, activePlugins, remotePackages])
+  const previewConfig = useMemo(() => appConfig([document.shared, nodes], marketplaceBlocks), [preview, screenPath, marketplaceBlocks])
   return <section className="app-building app-editor">
     <header className="app-editor-command">
       <Button variant="outline" aria-label="Back to Apps" title="Back to Apps" onClick={() => {
@@ -155,19 +175,33 @@ function AppEditor({ entry, activePlugins, remotePackages, close }: Props & { en
         window.scrollTo(0, 0)
       }}><Icon size={17} aria-hidden="true" />{name}</button>)}
     </nav>
-    {(dirty || conflict.current) && <div className="app-save-tools">
-      {conflict.current ? <Button variant="outline" onClick={close}>Reload from Apps</Button>
-        : <Button variant="outline" disabled={busy} onClick={() => void save(false, document)}>Save draft</Button>}
-    </div>}
+    {conflict.current && <Button variant="outline" onClick={close}>Reload from Apps</Button>}
     <section aria-label="Design" hidden={view !== 'Design'}>
       <div className="app-design-tools">
-        <label>Active screen<select value={screenPath} onChange={e => setScreenPath(e.target.value)}>
+        <label><span className="app-screen-label">Active screen</span><select value={screenPath} onChange={e => setScreenPath(e.target.value)}>
           {document.screens.map(screen => <option key={screen.path} value={screen.path}>{screen.title}</option>)}
           <option value="@shared">Shared layout</option>
         </select></label>
-        <Button variant="outline" aria-expanded={addingScreen} aria-controls="app-add-screen"
-          onClick={() => setAddingScreen(open => !open)}>New screen</Button>
-        <Button variant="outline" onClick={() => { setPreview(!preview); setPuckKey(key => key + 1) }}>{preview ? 'Edit' : 'Preview'}</Button>
+        <Button variant="outline" aria-label={preview ? 'Edit' : 'Preview'}
+          onClick={() => { setPreview(!preview); setPuckKey(key => key + 1) }}>
+          {preview ? <Pencil size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+          {preview ? 'Edit' : 'Preview'}
+        </Button>
+        <details ref={screenMenu} className="app-design-menu" onKeyDown={event => {
+          if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() }
+        }}>
+          <summary aria-label="Design options" title="Design options"><Ellipsis size={20} aria-hidden="true" /></summary>
+          <div className="app-design-menu-items">
+            <button type="button" aria-expanded={addingScreen} aria-controls="app-add-screen" onClick={() => {
+              if (screenMenu.current) screenMenu.current.open = false
+              setAddingScreen(open => !open)
+            }}>New screen</button>
+            <button type="button" disabled={!dirty || busy || conflict.current} onClick={() => {
+              if (screenMenu.current) screenMenu.current.open = false
+              void save(false, document)
+            }}>Save draft</button>
+          </div>
+        </details>
       </div>
       <form id="app-add-screen" className="app-add-screen" hidden={!addingScreen} onSubmit={appendScreen}>
         <label>New screen title<Input name="title" required maxLength={120} /></label>
@@ -179,8 +213,8 @@ function AppEditor({ entry, activePlugins, remotePackages, close }: Props & { en
       state: Object.fromEntries(document.state.map(item => [item.key, item.initial])), set() {}, revision: 0,
       query: async () => ({ rows: [], more: false }), row: async () => ({ id: '', version: 1, values: {} }), action: async () => {}
     }}><div inert><Render config={previewConfig} data={toPuck(screenPath === '@shared' ? nodes : appScreenNodes(document.shared, nodes))} /></div></RuntimeContext.Provider>
-      : <Puck height="clamp(330px, calc(100dvh - 185px), 900px)" key={`${screenPath}-${puckKey}`}
-        config={config} data={initial} onChange={change} overrides={{ headerActions: () => <></> }} />}</div>
+      : <Puck height="clamp(380px, calc(100dvh - 150px), 1100px)" key={`${screenPath}-${puckKey}`}
+        config={config} data={initial} onChange={change} overrides={{ headerActions: () => <></>, drawerItem: BlockDrawerItem }} />}</div>
     </section>
     <section aria-label="Logic" hidden={view !== 'Logic'}>
       <nav className="app-logic-navigation" aria-label="Logic tools">
@@ -222,6 +256,7 @@ export default function ApplicationWorkspace(props: Props) {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
+  const [deleting, setDeleting] = useState<string>()
   async function refresh() {
     try { setApps(await appRequest<AppEntry[]>('/admin/apps')) }
     catch (error) { setError((error as Error).message) }
@@ -242,6 +277,19 @@ export default function ApplicationWorkspace(props: Props) {
     } catch (error) { setError((error as Error).message) }
     finally { setCreating(false) }
   }
+  async function removeApp(app: AppEntry) {
+    if (!confirm(`Delete “${app.title}”? Its published link, releases, and member access will be removed.`)) return
+    setDeleting(app.id)
+    setError('')
+    try {
+      await appRequest(`/admin/apps/${app.id}`, 'DELETE', { version: app.version })
+      await refresh()
+    } catch (error) {
+      setError((error as Error).message)
+    } finally {
+      setDeleting(undefined)
+    }
+  }
   if (entry) return <AppEditor {...props} entry={entry} close={() => { setEntry(undefined); void refresh() }} />
   return <section className="app-building app-library">
     <Card className="app-create"><h2>Create an app</h2><form onSubmit={create}>
@@ -257,7 +305,8 @@ export default function ApplicationWorkspace(props: Props) {
         <div className="app-card-top"><span className="shortcut-icon"><PanelsTopLeft size={19} /></span>
           <span className={app.live ? 'app-status live' : 'app-status'}>{app.live ? 'Published' : 'Draft'}</span></div>
         <div><h3>{app.title}</h3><p className="app-path">/apps/{app.slug}/</p></div>
-        <div className="app-card-actions"><Button variant="outline" onClick={() => void open(app.id)}>Edit app</Button>
+        <div className="app-card-actions"><Button variant="outline" disabled={deleting === app.id} onClick={() => void open(app.id)}>Edit app</Button>
+          <Button variant="outline" disabled={Boolean(deleting)} onClick={() => void removeApp(app)}>{deleting === app.id ? 'Deleting…' : 'Delete app'}</Button>
           {app.live && <a href={`/apps/${app.slug}/`}>Open live app <ArrowUpRight size={15} /></a>}</div>
       </Card>)}</div>
     </section>

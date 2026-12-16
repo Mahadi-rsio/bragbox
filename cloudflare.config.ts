@@ -12,9 +12,10 @@ export default defineConfig({
       DB: bindings.d1({ id: process.env.BRAGBOX_D1_ID, name: process.env.BRAGBOX_D1_NAME ?? 'bragbox' }),
       MEDIA: bindings.r2({ name: process.env.BRAGBOX_MEDIA_BUCKET ?? 'bragbox-media' }),
       ASSETS: bindings.assets(),
+      ...(process.env.MARKETPLACE_WORKER ? { MARKETPLACE: bindings.worker({ worker: process.env.MARKETPLACE_WORKER }) } : {}),
+      ...(process.env.MARKETPLACE_URL ? { MARKETPLACE_URL: bindings.text(process.env.MARKETPLACE_URL) } : {}),
+      ...(process.env.MARKETPLACE_PUBLIC_KEY ? { MARKETPLACE_PUBLIC_KEY: bindings.text(process.env.MARKETPLACE_PUBLIC_KEY) } : {}),
       ...(process.env.BRAGBOX_SITE_URL ? { SITE_URL: bindings.text(process.env.BRAGBOX_SITE_URL) } : {}),
-      ...(process.env.PLUGIN_REGISTRY_URL ? { PLUGIN_REGISTRY_URL: bindings.text(process.env.PLUGIN_REGISTRY_URL) } : {}),
-      ...(process.env.PLUGIN_SIGNING_PUBLIC_KEYS ? { PLUGIN_SIGNING_PUBLIC_KEYS: bindings.text(process.env.PLUGIN_SIGNING_PUBLIC_KEYS) } : {})
     }
   }
 })

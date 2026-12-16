@@ -1,0 +1,15 @@
+{
+  "manifest": {
+    "format": 2,
+    "publisher": "bragbox",
+    "package": "launch-waitlist",
+    "version": "1.0.0",
+    "name": "Launch Waitlist",
+    "description": "Add subscribers and count signups from Studio app actions. Requires the Studio signing secret.",
+    "endpoint": "https://bragbox-launch-waitlist.rsioex.workers.dev/webhook",
+    "actions": {
+      "join": { "input": { "email": "string" }, "output": { "joined": "boolean" } },
+      "count": { "input": {}, "output": { "count": "number" } }
+    }
+  }
+}

@@ -1,7 +1,7 @@
+import type { BlockRelease } from '../../../packages/sdk/src/marketplace'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Render } from '@puckeditor/core'
 import type { Application, RecordRow, Scalar } from '../../../packages/sdk/src/application'
-import type { RemotePackage } from '../../../packages/sdk/src/index'
 import { appConfig, appScreenNodes, RuntimeContext, toPuck, type Runtime } from './app-config'
 import { appRequest } from './app-request'
 import { Button, Card, Input } from './app-ui'
@@ -9,7 +9,7 @@ import './application.css'
 
 type PublishedApp = {
   title: string; document: Application; user: Runtime['user']; role: Runtime['role']; members: Runtime['members']
-  activePlugins?: string[]; remotePackages?: RemotePackage[]
+  marketplaceBlocks?: BlockRelease[]
 }
 
 function SignIn({ slug, refresh }: { slug: string; refresh: () => void }) {
@@ -116,7 +116,7 @@ function Published({ slug, screenPath, data }: { slug: string; screenPath: strin
             case 'runQuery': refresh(value => value + 1); break
             default:
               const result = await appRequest<Record<string, Scalar>>(`/apps/${slug}/actions/${encodeURIComponent(name)}/${index}`, 'POST',
-                step.kind === 'plugin' && 'values' in input ? input.values : input)
+                step.kind === 'marketplace' ? ('values' in input ? input.values ?? {} : state) : input)
               setState(previous => ({
                 ...previous,
                 ...Object.fromEntries(Object.entries(result).map(([key, value]) => [`result.${name}.${key}`, value]))
@@ -134,8 +134,7 @@ function Published({ slug, screenPath, data }: { slug: string; screenPath: strin
     catch (error) { setNotice({ text: (error as Error).message, error: true }) }
     finally { locked.current = false; setPending(false) }
   }
-  const config = useMemo(() => appConfig(data.activePlugins ?? [], data.remotePackages ?? [],
-    [document.shared, ...document.screens.map(item => item.nodes)]), [data])
+  const config = useMemo(() => appConfig([document.shared, ...document.screens.map(item => item.nodes)], data.marketplaceBlocks), [data])
   if (!screen) return <Card><h1>Screen unavailable</h1><a href={`/apps/${slug}/`}>Go to the app home</a></Card>
   return <RuntimeContext.Provider value={{ document, slug, state, set, query, row, action, revision, user, role, members,
     readOnly: false, recordId: search.get('id') ?? '' }}>

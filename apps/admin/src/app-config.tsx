@@ -1,10 +1,10 @@
+import { releasePath, type BlockRelease } from '../../../packages/sdk/src/marketplace'
+import { MarketplaceBlock } from './marketplace-block'
+import { MediaPicker } from './MediaPicker'
 import { createContext, useContext, useEffect, useState, type FormEvent } from 'react'
 import { type Config, type Data, type SlotComponent } from '@puckeditor/core'
-import { availableBlocks, RenderBlock, type RemotePackage } from '../../../packages/sdk/src/index'
 import type { AppNode, Application, Collection, RecordRow, Scalar } from '../../../packages/sdk/src/application'
 import { Badge, Button, Card, Dialog, Input } from './app-ui'
-import { MediaPicker } from './MediaPicker'
-import { designBlocks } from '../../../plugins/design-blocks/blocks'
 
 export type Runtime = {
   document: Application
@@ -23,12 +23,23 @@ export type Runtime = {
 }
 export const RuntimeContext = createContext<Runtime | null>(null)
 
-type PuckNode = Data['content'][number]
+// Puck uses colons to separate a component ID from its drop zone.
+const puckPrefix = 'puck-safe-'
+function toPuckKey(value: string) {
+  return value.includes(':') || value.startsWith(puckPrefix)
+    ? puckPrefix + value.replaceAll('_', '_u').replaceAll(':', '_c')
+    : value
+}
+function fromPuckKey(value: string) {
+  return value.startsWith(puckPrefix)
+    ? value.slice(puckPrefix.length).replace(/_([cu])/g, (_, code) => code === 'c' ? ':' : '_')
+    : value
+}
 export function toPuck(nodes: AppNode[]): Data {
   function convert(items: AppNode[]): Data['content'] {
     return items.map(item => ({
-      type: item.type,
-      props: { ...item.props, id: item.id, ...(item.slots && { children: convert(item.slots.children),
+      type: toPuckKey(item.type),
+      props: { ...item.props, id: toPuckKey(item.id), ...(item.slots && { children: convert(item.slots.children),
         ...(item.slots.secondary && { secondary: convert(item.slots.secondary) }) }) }
     }))
   }
@@ -42,7 +53,7 @@ export function fromPuck(data: Data): AppNode[] {
         const value = entry[1]
         return value === null || ['string', 'boolean', 'number'].includes(typeof value)
       }))
-      return { id, type, props: values, ...((Array.isArray(children) || Array.isArray(secondary)) && {
+      return { id: fromPuckKey(id), type: fromPuckKey(type), props: values, ...((Array.isArray(children) || Array.isArray(secondary)) && {
         slots: { children: Array.isArray(children) ? convert(children) : [],
           ...(Array.isArray(secondary) && { secondary: convert(secondary) }) }
       }) }
@@ -236,9 +247,8 @@ function Tabs({ children: First, secondary: Second, firstLabel, secondLabel, edi
   </Card>
 }
 
-export function appConfig(active: string[], packages: RemotePackage[], documents: AppNode[][] = []): Config {
+export function appConfig(documents: AppNode[][] = [], marketplace: BlockRelease[] = []): Config {
   const components: Config['components'] = {
-    ...designBlocks,
     Heading: { fields: { text: text('Text') }, defaultProps: { text: 'Heading' }, render: props => <BoundText text={props.text} heading /> },
     Text: { fields: { text: text('Text or binding') }, defaultProps: { text: 'Text' }, render: props => <BoundText text={props.text} /> },
     Badge: { fields: { text: text('Label') }, defaultProps: { text: 'Status' }, render: ({ text }) => <Badge>{text}</Badge> },
@@ -276,21 +286,50 @@ export function appConfig(active: string[], packages: RemotePackage[], documents
     fields: twoSlots, defaultProps: { children: [], secondary: [] },
     render: ({ children: Main, secondary: Side }) => <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_16rem]"><Main /><aside><Side /></aside></div>
   }
-  for (const block of availableBlocks(active, packages)) {
-    const type = `cms:${block.version}:${block.name}`
-    components[type] = {
-      label: block.label,
-      fields: Object.fromEntries(Object.entries(block.fields).map(([key, field]) => [key,
-        field.type === 'url' && ['src', 'portrait'].includes(key) ? {
-          type: 'custom', label: field.label,
-          render: ({ value, onChange, readOnly }: { value: string; onChange: (value: string) => void; readOnly?: boolean }) =>
-            <><label>{field.label}<Input value={value ?? ''} readOnly={readOnly}
-              onChange={event => onChange(event.target.value)} /></label>
-              {!readOnly && <MediaPicker select={onChange} />}</>
-        } : { type: field.type === 'textarea' ? 'textarea' : 'text', label: field.label }])),
-      defaultProps: Object.fromEntries(Object.entries(block.fields).map(([key, field]) => [key, field.default ?? ''])),
-      render: props => <RenderBlock definitions={[block]} block={{ id: props.id, type: block.name, version: block.version,
-        props: Object.fromEntries(Object.keys(block.fields).map(key => [key, String(props[key] ?? '')])) }} />
+  const marketplaceTypes: string[] = []
+  const legacyTypes = new Set<string>()
+  for (const release of marketplace) {
+    const path = releasePath(release)
+    for (const block of release.blocks) {
+      const type = `market:${path}/${block.id}`
+      marketplaceTypes.push(type)
+      components[type] = {
+        label: block.label,
+        fields: Object.fromEntries(Object.entries(block.fields).map(([key, field]) => [key,
+          field.type === 'url' && ['src', 'portrait', 'imageUrl'].includes(key) ? {
+            type: 'custom', label: field.label,
+            render: ({ value, onChange, readOnly }: { value: string; onChange: (value: string) => void; readOnly?: boolean }) =>
+              <><label>{field.label}<Input value={value ?? ''} readOnly={readOnly}
+                onChange={event => onChange(event.target.value)} /></label>
+                {!readOnly && <MediaPicker select={onChange} />}</>
+          } : { label: field.label, type: field.type === 'textarea' ? 'textarea' : 'text' }])),
+        defaultProps: Object.fromEntries(Object.entries(block.fields).map(([key, field]) => [key, field.default ?? ''])),
+        render: props => <MarketplaceBlock title={block.label} block={block.id} src={`/marketplace-frame/${path}`}
+          editing={Boolean(props.puck?.isEditing ?? props.editMode)} values={Object.fromEntries(Object.keys(block.fields)
+            .map(key => [key, String(props[key] ?? '')]))} />
+      }
+      if (path === 'bragbox/essential-blocks/1.0.0') {
+        const name = block.id.startsWith('core-') ? block.id.replace('core-', 'core/') : {
+          'announcement-bar': 'announcement/bar', 'call-to-action-banner': 'call-to-action/banner',
+          'business-hours-schedule': 'business-hours/schedule', 'feature-cards-grid': 'feature-cards/grid',
+          'testimonial-quote': 'testimonial/quote', 'r2-content-panel-panel': 'r2-content-panel/panel'
+        }[block.id]
+        if (name) {
+          const alias = `cms:1:${name}`
+          components[alias] = components[type]
+          legacyTypes.add(alias)
+        }
+      }
+      if (path === 'bragbox/design-blocks/1.0.0') {
+        const legacyType = {
+          designhero: 'DesignHero', designfeatures: 'DesignFeatures', designmetrics: 'DesignMetrics',
+          designfaq: 'DesignFaq', designcalltoaction: 'DesignCallToAction'
+        }[block.id]
+        if (legacyType) {
+          components[legacyType] = components[type]
+          legacyTypes.add(legacyType)
+        }
+      }
     }
   }
   function preserve(nodes: AppNode[]) {
@@ -304,5 +343,8 @@ export function appConfig(active: string[], packages: RemotePackage[], documents
     }
   }
   for (const nodes of documents) preserve(nodes)
-  return { components, categories: { design: { title: 'Design blocks', components: Object.keys(designBlocks) } } }
+  return { components: Object.fromEntries(Object.entries(components).map(([type, config]) => [toPuckKey(type), config])), categories: {
+    ...(marketplaceTypes.length ? { marketplace: { title: 'Marketplace blocks', components: marketplaceTypes.map(toPuckKey), defaultExpanded: true } } : {}),
+    compatibility: { components: [...legacyTypes].map(toPuckKey), visible: false }
+  } }
 }

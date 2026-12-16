@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto'
-import waitlist from '../../../plugins/r2/packages/r2-launch-waitlist/1.0.1/server.mjs'
+import type { MarketplaceService } from './marketplace'
 import type { D1Database, R2Bucket } from '@cloudflare/workers-types'
 import { Kysely } from 'kysely'
 import { D1Dialect } from 'kysely-d1'
@@ -7,7 +6,6 @@ import type { Database } from '../../../packages/database/src/index'
 import { createApp } from './app'
 import { workerMedia } from './worker-media'
 
-declare const BRAGBOX_WAITLIST_DIGEST: string
 
 interface Bindings {
   DB: D1Database
@@ -16,6 +14,9 @@ interface Bindings {
   BETTER_AUTH_SECRET: string
   BOOTSTRAP_SECRET?: string
   SITE_URL?: string
+  MARKETPLACE?: MarketplaceService
+  MARKETPLACE_URL?: string
+  MARKETPLACE_PUBLIC_KEY?: string
 }
 
 export default {
@@ -34,12 +35,7 @@ export default {
     const { app } = createApp({
       db, d1: env.DB, type: 'sqlite', secret: env.BETTER_AUTH_SECRET,
       bootstrap: env.BOOTSTRAP_SECRET?.length && env.BOOTSTRAP_SECRET.length >= 24 ? env.BOOTSTRAP_SECRET : undefined,
-      baseURL, media: workerMedia(env.MEDIA),
-      loadPlugin: async (id, bytes) => {
-        if (id !== 'r2-launch-waitlist' || createHash('sha256').update(bytes).digest('hex') !== BRAGBOX_WAITLIST_DIGEST)
-          throw new Error('This server plugin is absent from the Worker build.')
-        return waitlist
-      }
+      baseURL, marketplaceService: env.MARKETPLACE, marketplaceOrigin: env.MARKETPLACE_URL, marketplaceKey: env.MARKETPLACE_PUBLIC_KEY, media: workerMedia(env.MEDIA)
     })
     return app.fetch(request)
   }

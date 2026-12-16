@@ -40,21 +40,17 @@ For a serverless installation, deploy the Worker with D1 for Studio data, R2 for
 
 Open an app in Studio to edit blocks, preview the draft, and publish it. See [the App Builder guide](docs/application-builder.md).
 
-Open **Plugin Store** to install Announcement Bar, Call to Action, Contact Form, Business Hours, Feature Cards, Testimonial, Newsletter Signup, or Feedback Collection. Each adds a block to the builder. Disabling or uninstalling an extension hides its blocks from the published site and keeps their saved values. Reinstall or enable it to show the blocks again. The catalog ships with NovaCMS.
+Open **Plugin Store** to install a release from Marketplace. Use the **Marketplace blocks** group in Puck to add blocks from an installed pack. Disabling or uninstalling a release preserves saved block values. Reinstall the same version to render those blocks again. See [Marketplace setup and publishing](docs/plugin-development.md).
 
 ## Manage images
 
-Open **Media library** in an Image or Testimonial block to search and reuse uploads. Still JPEG, PNG and WebP files up to 8 MiB and 32 megapixels are converted to WebP with a maximum long edge of 2560 px. Uploaded images are public immediately, even in drafts. Back up the media directory alongside your database. The default is `data/media` on the application volume. Set `MEDIA_DIR` to change it.
+Still JPEG, PNG and WebP files up to 8 MiB and 32 megapixels are converted to WebP with a maximum long edge of 2560 px. Uploaded images are public immediately, even in drafts. Back up the media directory alongside your database. The default is `data/media` on the application volume. Set `MEDIA_DIR` to change it.
 
 ## Connect PostgreSQL
 
-For plugins, open **Database** in Studio. Paste a PostgreSQL connection URL, choose **Test connection**, and then **Save connection**. For a remote database, use `sslmode=verify-full` with a trusted certificate. Neon URLs with `sslmode=require&channel_binding=require` can be pasted directly. NovaCMS verifies TLS and enables SCRAM channel binding when the server offers it. Studio encrypts the saved URL with a key derived from `BETTER_AUTH_SECRET`. Keep that secret stable and keep a secure backup of it with your database backups.
+For app collections, open **Database** in Studio. Paste a PostgreSQL connection URL, choose **Test connection**, and then **Save connection**. For a remote database, use `sslmode=verify-full` with a trusted certificate. Neon URLs with `sslmode=require&channel_binding=require` can be pasted directly. NovaCMS verifies TLS and enables SCRAM channel binding when the server offers it. Studio encrypts the saved URL with a key derived from `BETTER_AUTH_SECRET`. Keep that secret stable and keep a secure backup of it with your database backups.
 
-In **Plugin Store**, install **Contact Form**. Installation runs its PostgreSQL migrations before enabling the plugin. The database role needs permission to create tables and indexes in the target database. Add the **Contact Form** block to an app screen and publish the app. New messages appear under **Plugin Store → Contact Form → Open inbox**. Uninstalling the plugin preserves its tables and submissions.
-
-**Newsletter Signup** and **Feedback Collection** also require this PostgreSQL connection and create their own tables during installation. Add their blocks to published apps. View unique opt-in addresses with **View subscribers** and anonymous responses with **Open inbox**. Newsletter Signup collects addresses for use with a mailing service.
-
-The Studio connection is for plugin data. To choose PostgreSQL for the CMS itself, set `DATABASE_URL` on the server and use `pnpm db:check` before starting. A different CMS database opens the site stored there. Changing the URL does not migrate existing site content.
+To choose PostgreSQL for the CMS itself, set `DATABASE_URL` on the server and use `pnpm db:check` before starting. A different CMS database opens the site stored there. Changing the URL does not migrate existing site content.
 
 ## Develop locally
 

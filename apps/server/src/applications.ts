@@ -20,8 +20,8 @@ type Context = {
   owner: () => Promise<string | undefined>
   session: (headers: Headers) => Promise<Session | undefined>
   connection: () => Promise<string | undefined>
-  blocks: () => Promise<{ activePlugins: string[]; remotePackages: unknown[] }>
-  plugin: (id: string, operation: string, appId: string, user: Session, input: unknown) => Promise<unknown>
+  blocks: () => Promise<{ marketplaceBlocks: unknown[] }>
+  marketplaceAction?: (release: string, operation: string, input: unknown) => Promise<unknown>
 }
 const role = z.enum(['manager', 'member'])
 const slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(120)
@@ -118,6 +118,13 @@ export function applications(ctx: Context) {
   router.get('/api/admin/apps/:id', async c => {
     const app = await byId(c.req.param('id'))
     return app ? c.json(app) : c.notFound()
+  })
+  router.delete('/api/admin/apps/:id', async c => {
+    const id = c.req.param('id')
+    const { version } = z.object({ version: validVersion }).parse(await c.req.json())
+    const result = await db.deleteFrom('application').where('id', '=', id).where('version', '=', version).executeTakeFirst()
+    if (result.numDeletedRows) return c.json({ ok: true })
+    return await byId(id) ? c.json({ error: 'App has changed. Reload before deleting.' }, 409) : c.json({ ok: true })
   })
   router.put('/api/admin/apps/:id', async c => {
     const id = c.req.param('id')
@@ -256,10 +263,16 @@ export function applications(ctx: Context) {
       ? current.document.actions[action].steps[Number(step)] : undefined
     if (!operation) return c.notFound()
     const body = await c.req.json()
-    if (operation.kind === 'plugin') {
+    if (operation.kind === 'marketplace') {
       if (current.role !== 'manager') return c.json({ error: 'Manager access required.' }, 403)
-      return c.json(await ctx.plugin(operation.plugin, operation.operation, current.app.id, current.user, body))
+      const values = z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).parse(body)
+      if (!ctx.marketplaceAction) return c.json({ error: 'Marketplace actions are unavailable.' }, 503)
+      const inputs = Object.fromEntries(Object.entries(operation.inputs).map(([field, source]) =>
+        [field, Object.hasOwn(values, source) ? values[source] : undefined]))
+      try { return c.json(await ctx.marketplaceAction(operation.release, operation.operation, inputs)) }
+      catch { return c.json({ error: 'The Marketplace action failed. Check the installed release, field mapping, and endpoint.' }, 502) }
     }
+    if (operation.kind === 'plugin') return c.json({ error: 'Replace this action with a Marketplace integration.' }, 410)
     if (!('collection' in operation)) return c.notFound()
     const collection = current.document.collections.find(item => item.id === operation.collection)!
     const payload = z.object({ values: z.unknown().optional(), id: z.uuid().optional(), version: validVersion.optional() }).parse(body)

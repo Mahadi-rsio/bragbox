@@ -18,9 +18,10 @@ jobs:
       BRAGBOX_WORKER_NAME: ${{ vars.BRAGBOX_WORKER_NAME || 'bragbox' }}
       BRAGBOX_D1_ID: ${{ vars.BRAGBOX_D1_ID }}
       BRAGBOX_MEDIA_BUCKET: ${{ vars.BRAGBOX_MEDIA_BUCKET || 'bragbox-media' }}
+      MARKETPLACE_WORKER: ${{ vars.MARKETPLACE_WORKER }}
+      MARKETPLACE_URL: ${{ vars.MARKETPLACE_URL }}
+      MARKETPLACE_PUBLIC_KEY: ${{ vars.MARKETPLACE_PUBLIC_KEY }}
       BRAGBOX_SITE_URL: ${{ vars.BRAGBOX_SITE_URL }}
-      PLUGIN_REGISTRY_URL: ${{ vars.PLUGIN_REGISTRY_URL }}
-      PLUGIN_SIGNING_PUBLIC_KEYS: ${{ vars.PLUGIN_SIGNING_PUBLIC_KEYS }}
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4

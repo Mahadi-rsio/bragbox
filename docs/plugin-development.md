@@ -1,78 +1,37 @@
-# Develop a Bragbox plugin
+# Publish a Marketplace extension
 
-Bragbox builds its plugin catalog from [the SDK source](../packages/sdk/src/index.tsx). A plugin release ships with the application. Site administrators install a released plugin from **Studio → Plugin Store**.
+## Publish a standalone Marketplace block
 
-## Create a block-only plugin
+The Marketplace Worker in `apps/marketplace` uses a separate D1 database as its release catalog and the existing plugin R2 bucket for uploaded artifacts. Studio stores the installed manifest, activation status, and bundle chunks in its own D1. Each block on a saved screen references an exact release.
 
-1. Add a block with `defineBlock()`. Choose a stable namespaced block ID such as `example/banner`, a label, an integer block version, field definitions, and a React renderer.
-2. Add a catalog entry with the plugin ID, display name, release version, description, and block. Pick stable IDs because saved pages reference the block ID and version.
-3. Run `pnpm build` and start Bragbox. In Studio, install the plugin, add its block in the builder, edit the fields, and publish a page. Check that the public page displays the edited values.
+1. Copy `apps/marketplace/wrangler.example.jsonc` to a deployment config and fill in the Marketplace D1 ID and existing plugin bucket name. Apply `apps/marketplace/schema.sql` to that D1 database before deploying the Marketplace Worker.
+2. Set the Marketplace Worker secrets `PUBLISHER_TOKEN_HASHES` (JSON mapping publisher namespace to SHA-256 hex of a random bearer token), `REVIEWER_TOKEN_HASH` (SHA-256 hex of a separate reviewer token), and `MARKETPLACE_SIGNING_KEY` (base64 PKCS#8 DER Ed25519 private key). Give each developer only the bearer token for their namespace. Apply Bragbox's D1 migrations and set `MARKETPLACE_URL` and `MARKETPLACE_PUBLIC_KEY` (base64 SPKI DER for the matching public key) in the Studio Worker deployment.
+3. Build a self-contained HTML artifact with inline JavaScript and CSS. The frame receives `{ type: 'bragbox:render', block, values }` from its parent and replies with `{ type: 'bragbox:resize', height }`. Use regular React text rendering for editable values. The artifact may use embedded data images. Request-based integrations and remote images are outside the current block runtime.
+4. Use `node apps/marketplace/example/build.mjs your-namespace` for an example submission. POST `dist/marketplace-example/submission.json` to `/api/submissions` with the publisher bearer token. The submission pairs a manifest with the base64 HTML artifact, up to 512 KiB.
+5. The reviewer lists submissions at `GET /api/review/pending` and downloads the candidate from `GET /api/review/<publisher>/<package>/<version>/bundle`. After reviewing the contents, POST `{"sha256":"<reviewed artifact digest>"}` to `/api/review/<publisher>/<package>/<version>/approve`. These endpoints use the reviewer bearer token.
+6. In Studio, open **Plugin Store → Marketplace blocks** and install an approved release. In Puck, open **Marketplace blocks** to insert it. Existing instances remain pinned to their release when another version is installed.
 
-```tsx
+### Publish the Bragbox block packs
+
+Run `node apps/marketplace/design-pack/build.mjs your-namespace` or `node apps/marketplace/essential-blocks/build.mjs your-namespace`. Submit the generated `submission.json` from the matching folder in `dist/` through the same review flow. The installed pack supplies the renderers for both new blocks and saved screens that reference the original five block IDs. Install and enable it to display either kind of block.
+
+### Publish an externally hosted integration
+
+An integration submission contains only a manifest with `format: 2`, the publisher, package, version, name, description, an HTTPS `endpoint`, and `actions`. Each action has `input` and `output` maps whose values are `string`, `number`, or `boolean`. The reviewer checks the endpoint and uses the `reviewDigest` returned by the pending endpoint as the approval request's `sha256`.
+
+After installing an integration, use **Copy signing secret** and configure the developer's endpoint with that shared secret. For each POST, verify `X-Bragbox-Signature` as a hex HMAC-SHA256 over the UTF-8 timestamp, a dot, and the unmodified request body, using the copied secret as a UTF-8 key. Reject stale timestamps and handle retries safely. The JSON body contains `release`, `action`, and `input`. Return a JSON object matching the action's output fields.
+
+Add the step in the app's action configuration. The `inputs` map names the form fields or app state keys to send. Only managers can execute these actions.
+
+```json
 {
-  id: 'example-banner',
-  name: 'Example Banner',
-  version: '1.0.0',
-  description: 'Display a short heading with a description.',
-  block: defineBlock({
-    name: 'example-banner/banner',
-    label: 'Example Banner',
-    version: 1,
-    fields: {
-      title: { type: 'text', label: 'Heading', default: 'Welcome' },
-      description: { type: 'textarea', label: 'Description' }
-    },
-    render: ({ title, description }) => <section>
-      <h2>{title}</h2>
-      <p>{description}</p>
-    </section>
-  })
+  "kind": "marketplace",
+  "release": "example/notifications/1.0.0",
+  "operation": "send",
+  "inputs": { "message": "summary" }
 }
 ```
 
-Studio generates controls for text, textarea, and URL fields. The canvas and the public site share the same renderer. Use `safeUrl()` before rendering editor-provided URLs. Keep a compatible renderer for each block version already saved on sites. Unavailable blocks retain their original values.
+### Configure the Marketplace Launch Waitlist
 
-Business Hours, Feature Cards, and Testimonial are block-only examples in [the catalog](../packages/sdk/src/index.tsx).
-
-## Add PostgreSQL storage and routes
-
-1. Set `requiresPostgres: true` in the catalog entry. The site administrator saves and tests a PostgreSQL URL under **Studio → Database**. Bragbox encrypts the stored URL with a key derived from the app authentication secret.
-2. Add storage code and a Kysely migration under `plugins/`. Give the plugin distinct table names and its own migration and lock tables. Scope data queries to the site identifier.
-3. Register the storage implementation in the install and enable handler in [the server](../apps/server/src/index.tsx). The handler runs migrations against the saved PostgreSQL connection before activating the plugin. Add new migration files or entries for schema changes and keep previously applied migrations stable.
-4. Register routes in the Hono server. Validate public submissions and require an active plugin. Use the protected administrator route group for reading stored data. For a native HTML form, register its submit path in the server's form endpoint allowlist and use the matching form action in the block.
-5. Add an administrator view if the plugin stores records. The existing Plugin Store uses an inbox for contact messages and feedback, and a subscriber list for newsletters.
-6. Use a disposable PostgreSQL database for tests. Run `pnpm build` and `pnpm test`. Set `PLAYWRIGHT_PLUGIN_DATABASE_URL` and run `pnpm test:e2e` for the browser flow that connects PostgreSQL, installs plugins, publishes forms, and reads persisted submissions.
-
-[Contact Form](../plugins/contact-form/server.ts) and [Newsletter Signup and Feedback Collection](../plugins/visitor-forms/server.ts) are working examples.
-
-## What installation changes
-
-The install request requires the site's administrator session. Successful installation creates an active record in the CMS database. Enabled plugins appear in the builder and can render on public pages. Disabling or uninstalling a plugin hides its blocks from the public site and preserves the block values and PostgreSQL records.
-
-## Publish a declarative plugin to R2
-
-Use [Content Panel](../plugins/r2/packages/r2-content-panel/1.0.0.json) as a format 1 example. Choose an ID starting with `r2-`, set a release version, and fill the four field definitions. Upload its exact JSON bytes at `packages/<id>/<version>.json`. Compute their SHA-256 digest, add the release to [catalog-v2.json](../plugins/r2/catalog-v2.json), and upload the catalog after the package. Keep published package versions immutable.
-
-Set `PLUGIN_REGISTRY_URL` to the HTTPS prefix serving these objects. Fly is configured for the dedicated Bragbox plugin bucket. Use the bucket only for public release objects. The public `r2.dev` endpoint is suitable for initial use and a custom domain can replace it for production distribution.
-
-Studio fetches the catalog through the server. Installing verifies the checksum, validates the manifest, and persists the package in the CMS database. The block becomes available without rebuilding or restarting Bragbox. Installed packages keep working if R2 is unreachable. Format 1 supports the declarative panel layout. Format 2 packages hold catalog metadata and block field definitions for Bragbox’s native renderers. Run `pnpm exec tsx scripts/build-plugin-catalog.ts` to generate them for every native plugin and the core block set. The build keeps the native React renderers, Hono routes, and database migrations in the application. R2 packages can select only the compatible built-in definitions assigned to their ID.
-
-When an R2 registry is configured, a new plugin installation downloads the verified release before running the plugin’s migrations. At startup, Bragbox imports the core definitions and backfills packages for existing installs. It keeps installed packages, saved blocks, and database records available during a registry outage. A deployment without a configured registry can still use its bundled plugins.
-
-## Release a signed server plugin
-
-Use [Launch Waitlist](../plugins/waitlist) as the reference. Its manifest uses format 3 and declares a signup block. Its self-contained ES module exports a default object with a `migrations` map and a synchronous `register({ db, siteId, publicRoutes, adminRoutes })` function. Define each migration with a stable name and an asynchronous `up(db)` function. The host runs Kysely migrations in the site's configured PostgreSQL database and tracks them separately by plugin ID. Use site-specific keys and filters for stored records.
-
-Register visitor routes on `publicRoutes` and administrator routes on `adminRoutes`. For a plugin ID such as `r2-launch-waitlist`, these are mounted under `/api/extensions/r2-launch-waitlist` and `/api/admin/extensions/r2-launch-waitlist`. The signup block posts URL-encoded data to `/submit`. Studio calls `GET /inbox` on the administrator router and displays the returned records. Validate all request data and await database work before returning the response.
-
-Generate an Ed25519 publisher key, keep its private PEM outside the repository, and configure Bragbox with the base64-encoded DER public key. `PLUGIN_SIGNING_PUBLIC_KEYS` accepts comma-separated keys for publisher rotation. The key grants trust to code that runs with the application's process privileges.
-
-```sh
-openssl genpkey -algorithm ED25519 -out /secure/publisher.pem
-openssl pkey -in /secure/publisher.pem -pubout -outform DER | openssl base64 -A
-pnpm exec tsx scripts/sign-server-plugin.ts plugins/waitlist /secure/publisher.pem
-```
-
-Upload both generated files from `plugins/r2/packages/`. Publish `<id>/<version>/server.mjs` first and its signed `<id>/<version>.json` manifest next. Then publish `plugins/r2/catalog-v4.json`. The manifest contains the SHA-256 digest of the module bytes. Install the plugin in Studio after configuring its PostgreSQL connection. Bragbox verifies the manifest checksum, Ed25519 signature, and separate module checksum, then loads the module, applies its migrations, and enables its routes without restarting. It stores the verified package in the CMS database for use during an R2 outage. Disabling or uninstalling the plugin removes route access and retains its PostgreSQL records.
-
-Use a self-contained module because the runtime loads its signed bytes directly. The host supplies the Hono routers and Kysely connection through the registration contract. Rebuild and sign a new immutable package version when releasing changes.
+The [Launch Waitlist example](../apps/marketplace/waitlist) is an external integration Worker with its own D1 table. In Studio, install **Launch Waitlist** and use **Copy signing secret**. In Cloudflare, set that value as `BRAGBOX_SIGNING_SECRET` on the `bragbox-launch-waitlist` Worker. Use the `join` action with an email field to add a subscriber and `count` to return the total. The new release exposes manager actions.

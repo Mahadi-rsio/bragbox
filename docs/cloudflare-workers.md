@@ -32,7 +32,7 @@ After creating D1 and R2, add `CLOUDFLARE_ACCOUNT_ID`, `BRAGBOX_D1_ID`, `BRAGBOX
 
 ## Plugins, data, and cost
 
-- Blank apps can use the D1-backed Studio, authentication, and publishing without an external database. Collections and PostgreSQL-backed plugins still use a separate PostgreSQL database. The database has to be reachable from Workers and allow the required migrations. Test the connector with your database before publishing a data-driven app.
+- Blank apps can use the D1-backed Studio, authentication, and publishing without an external database. App collections use a separate PostgreSQL database. The database has to be reachable from Workers and allow the required migrations. Test the connector with your database before publishing a data-driven app.
 - To use the R2 marketplace, supply `PLUGIN_REGISTRY_URL` and trusted `PLUGIN_SIGNING_PUBLIC_KEYS` at build time. Declarative packages are fetched at runtime. Executable packages require an exact version included in the Worker bundle. The bundled Launch Waitlist release still requires signature, manifest identity, and artifact hash verification at activation.
 - Uploads accept JPEG, PNG and WebP up to 8 MiB and preserve the original file. The Node build uses Sharp for image resizing. R2 objects are private to the bucket and the Worker serves media URLs publicly.
 - Check CPU usage for signup, sign-in, and publishing before adopting the Workers Free plan. Local tests validate behavior. They cannot establish production CPU consumption or account cost. [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) · [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) · [R2 pricing](https://developers.cloudflare.com/r2/pricing/)

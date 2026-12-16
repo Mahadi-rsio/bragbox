@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS signup (
+  email TEXT PRIMARY KEY,
+  joined_at TEXT NOT NULL
+);

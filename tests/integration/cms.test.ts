@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { connectionInput } from '../../apps/server/src/plugin-connection'
-import { availableBlocks, makeBlock } from '../../packages/sdk/src/index'
+import { randomUUID } from 'node:crypto'
 
 let server: ChildProcess
 let directory: string
@@ -16,7 +16,7 @@ let serverOutput = ''
 const bootstrap = 'integration-bootstrap-code-unique'
 const credentials = { email: 'owner@example.test', password: 'an-independent-password-123' }
 const setup = { ...credentials, token: bootstrap, name: 'Acme Studio', description: 'Test website', theme: 'default', demo: true }
-const draft = { title: 'First Post', slug: 'first-post', document: { schemaVersion: 1, blocks: [makeBlock('core/heading')] } }
+const draft = { title: 'First Post', slug: 'first-post', document: { schemaVersion: 1, blocks: [{ id: randomUUID(), type: 'core/heading', version: 1, props: { text: 'Old content' } }] } }
 
 async function request(path: string, method = 'GET', payload?: unknown, authenticated = false, origin = base) {
   return fetch(base + path, {
@@ -81,34 +81,14 @@ test('protects first run, preserves live revisions, and persists content through
   expect(login.status).toBe(200)
   cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
   expect((await request('/api/admin/dashboard', 'GET', undefined, true)).status).toBe(200)
-  expect((await request('/api/admin/plugins')).status).toBe(401)
+  expect((await request('/api/admin/plugins', 'GET', undefined, true)).status).toBe(404)
   expect((await request('/api/admin/database')).status).toBe(401)
   const postgres = /^postgres(?:ql)?:/.test(process.env.TEST_DATABASE_URL ?? '')
   const databaseStatus = await (await request('/api/admin/database', 'GET', undefined, true)).json()
   expect(databaseStatus.postgres).toBe(postgres)
   if (postgres) expect(databaseStatus.connected).toBe(true)
   expect((await request('/api/admin/plugin-connection')).status).toBe(401)
-  expect((await request('/api/admin/plugins/contact-form', 'PUT', { action: 'install' }, true)).status).toBe(409)
-  for (const id of ['newsletter-signup', 'feedback-collection']) {
-    expect((await request(`/api/admin/${id}/inbox`)).status).toBe(401)
-    expect((await request(`/api/admin/plugins/${id}`, 'PUT', { action: 'install' }, true)).status).toBe(409)
-  }
-  const plugin = '/api/admin/plugins/announcement'
-  expect((await request(plugin, 'PUT', { action: 'install' }, true)).status).toBe(200)
-  const announcement = makeBlock('announcement/bar', availableBlocks(['announcement']))
-  announcement.props.message = 'Published plugin announcement'
-  draft.document.blocks.push(announcement)
-  const newPlugins = [
-    { id: 'business-hours', blockType: 'business-hours/schedule', values: { Monday: 'By appointment' } },
-    { id: 'feature-cards', blockType: 'feature-cards/grid', values: { firstTitle: 'Free consultations', firstLink: '/consultations', thirdTitle: '', thirdText: '' } },
-    { id: 'testimonial', blockType: 'testimonial/quote', values: { quote: 'Scheduling was easy.', name: 'Sample customer' } }
-  ]
-  for (const extension of newPlugins) {
-    expect((await request('/api/admin/plugins/' + extension.id, 'PUT', { action: 'install' }, true)).status).toBe(200)
-    const block = makeBlock(extension.blockType, availableBlocks([extension.id]))
-    Object.assign(block.props, extension.values)
-    draft.document.blocks.push(block)
-  }
+  expect((await request('/api/admin/feedback-collection/inbox', 'GET', undefined, true)).status).toBe(404)
   const created = await request('/api/admin/content', 'POST', { kind: 'post', title: 'First Post' }, true)
   expect(created.status).toBe(201)
   const { id } = await created.json()
@@ -118,9 +98,6 @@ test('protects first run, preserves live revisions, and persists content through
   expect(published.status).toBe(200)
   expect((await request('/blog/first-post')).status).toBe(404)
   expect((await request('/blog')).status).toBe(404)
-  expect((await request(plugin, 'PUT', { action: 'disable' }, true)).status).toBe(200)
-  expect((await request(plugin, 'PUT', { action: 'uninstall' }, true)).status).toBe(200)
-  expect((await request(plugin, 'PUT', { action: 'install' }, true)).status).toBe(200)
   const saved = await request(endpoint, 'PUT', { ...draft, title: 'Private change', version: 2, action: 'save' }, true)
   expect(saved.status).toBe(200)
   expect((await request(endpoint, 'PUT', { ...draft, version: 2, action: 'publish' }, true)).status).toBe(409)

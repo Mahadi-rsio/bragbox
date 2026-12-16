@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto'
-import { copyFile, mkdir, readFile } from 'node:fs/promises'
+import { copyFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { build } from 'esbuild'
 import { loadAndParseConfig } from '@cloudflare/config'
@@ -9,7 +8,6 @@ const root = process.cwd()
 const buildContext = { isPreview: false, mode: undefined }
 const { config } = await loadAndParseConfig('cloudflare.config.ts', buildContext)
 const worker = config.worker
-const waitlist = await readFile('plugins/r2/packages/r2-launch-waitlist/1.0.1/server.mjs')
 await build({
   entryPoints: ['apps/server/src/worker.ts'], outfile: 'dist/worker.mjs',
   bundle: true, platform: 'node', format: 'esm', jsx: 'automatic', minify: true,
@@ -17,7 +15,6 @@ await build({
   banner: { js: 'import { createRequire } from "node:module"; const require = createRequire("/worker.mjs");' },
   define: {
     'process.env.NODE_ENV': JSON.stringify('production'),
-    BRAGBOX_WAITLIST_DIGEST: JSON.stringify(createHash('sha256').update(waitlist).digest('hex'))
   }
 })
 

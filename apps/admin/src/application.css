@@ -33,7 +33,7 @@
 .workspace:has(.app-editor) > .workspace-top,
 .workspace-inner:has(.app-editor) > .page-heading { display: none; }
 .workspace-inner:has(.app-editor) { max-width: none; padding: clamp(10px, 2vw, 24px); }
-.app-editor { display: grid; gap: 12px; min-width: 0; }
+.app-editor { display: grid; gap: 8px; min-width: 0; }
 .app-editor > *, .app-new-screen, .app-new-screen label { min-width: 0; }
 .app-editor h2, .app-editor [role="status"] { overflow-wrap: anywhere; }
 .app-builder-canvas { min-height: 0; min-width: 0; border: 1px solid var(--line); border-radius: 12px; overflow: clip; }
@@ -85,17 +85,34 @@
 .app-editor-navigation button, .app-logic-navigation button { border: 0; min-width: 0; padding: 6px 3px; min-height: 44px; }
 .app-editor-navigation button[aria-pressed="true"], .app-logic-navigation button[aria-pressed="true"] { background: var(--soft); color: var(--ink); }
 .app-logic-navigation { margin-bottom: 12px; }
-.app-design-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 6px; margin-bottom: 10px; }
+.app-design-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px; margin-bottom: 6px; }
 .app-design-tools label, .app-add-screen label { margin-bottom: 0; }
-.app-design-tools select, .app-design-tools button { min-height: 44px; }
+.app-design-tools select, .app-design-tools button, .app-design-menu summary { min-height: 44px; }
+.app-screen-label { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.app-design-menu { position: relative; }
+.app-design-menu summary { display: grid; place-items: center; width: 44px; list-style: none; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); cursor: pointer; }
+.app-design-menu summary::-webkit-details-marker { display: none; }
+.app-design-menu-items { position: absolute; z-index: 3; inset-inline-end: 0; top: calc(100% + 4px); min-width: 145px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); box-shadow: 0 6px 18px #0002; }
+.app-design-menu-items button { display: block; width: 100%; text-align: start; white-space: nowrap; }
+.app-design-menu-items button:disabled { opacity: .5; }
 .app-add-screen:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; gap: 8px; padding: 12px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
 .app-editor > section:not([aria-label="Design"]) { width: min(100%, 840px); }
 .app-editor section[aria-label="Members"] { width: min(100%, 540px); }
 @media (max-width: 420px) {
-  .app-editor-navigation button { flex-direction: column; gap: 3px; font-size: .75rem; }
+  .app-editor-navigation { padding: 2px; gap: 2px; }
+  .app-editor-navigation button { font-size: .78rem; }
+  .app-editor-navigation svg { display: none; }
+  .app-editor-title [role="status"] { margin: 0; }
   .app-logic-navigation button, .app-design-tools button { font-size: .76rem; }
   .app-add-screen:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
 }
 @media (min-width: 761px) and (max-width: 960px) {
   .app-create form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.app-block-drawer-item { display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 4px; align-items: center; }
+.app-block-drawer-item button { width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink); cursor: pointer; }
+.app-block-drawer-item button:hover { background: var(--soft); }
+.app-block-drawer-item button:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
+
+.app-block-drawer-item > :first-child { touch-action: none; }

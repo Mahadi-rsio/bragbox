@@ -11,8 +11,8 @@ test('round-trips nested slots, unavailable blocks and stable IDs through Puck',
     }
   }]
   expect(fromPuck(toPuck(blocks))).toEqual(blocks)
-  const config = appConfig([], [], [blocks])
-  expect(config.components['cms:2:r2-example/signup'].label).toBe('Unavailable component')
+  const config = appConfig([blocks])
+  expect(config.components['puck-safe-cms_c2_cr2-example/signup'].label).toBe('Unavailable component')
 })
 
 test('rejects invalid query, action and duplicate block references', () => {

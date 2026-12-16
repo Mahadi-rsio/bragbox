@@ -1,3 +1,4 @@
+import { packageName, releaseReference } from './marketplace'
 import { z } from 'zod'
 
 const key = z.string().regex(/^[a-z][a-z0-9_-]{0,59}$/)
@@ -17,8 +18,16 @@ export type AppNode = {
   slots?: { children: AppNode[]; secondary?: AppNode[] }
 }
 
+const nodeType = z.string().max(100).refine(value => {
+  if (!value.startsWith('market:')) return /^[a-z0-9][\w:/-]*$/i.test(value)
+  const identity = value.slice('market:'.length)
+  const separator = identity.lastIndexOf('/')
+  return separator >= 0 && releaseReference.safeParse(identity.slice(0, separator)).success &&
+    packageName.safeParse(identity.slice(separator + 1)).success
+}, 'Invalid component type.')
+
 const node: z.ZodType<AppNode> = z.object({
-  id: z.string().min(1).max(120), type: z.string().regex(/^[a-z0-9][\w:/-]*$/i).max(100),
+  id: z.string().min(1).max(160), type: nodeType,
   props: z.record(z.string().max(80), scalar),
   slots: z.object({ children: z.array(z.lazy(() => node)).max(100), secondary: z.array(z.lazy(() => node)).max(100).optional() }).optional()
 })
@@ -31,6 +40,7 @@ const action = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('showToast'), message: z.string().max(300) }),
   z.object({ kind: z.literal('runQuery'), query: key }),
   z.object({ kind: z.enum(['createRecord', 'updateRecord', 'deleteRecord']), collection: key }),
+  z.object({ kind: z.literal('marketplace'), release: releaseReference, operation: packageName, inputs: z.record(packageName, key) }),
   z.object({ kind: z.literal('plugin'), plugin: z.string().regex(/^r2-[a-z0-9-]+$/), operation: key })
 ])
 export type AppAction = z.infer<typeof action>

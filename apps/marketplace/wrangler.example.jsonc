@@ -1,0 +1,12 @@
+{
+  "name": "bragbox-marketplace",
+  "main": "worker.ts",
+  "compatibility_date": "2026-08-06",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    { "binding": "CATALOG", "database_name": "bragbox-marketplace", "database_id": "REPLACE_WITH_CATALOG_D1_ID" }
+  ],
+  "r2_buckets": [
+    { "binding": "PACKAGES", "bucket_name": "REPLACE_WITH_EXISTING_PLUGIN_BUCKET" }
+  ]
+}

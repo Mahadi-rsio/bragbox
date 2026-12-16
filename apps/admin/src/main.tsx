@@ -1,12 +1,12 @@
+import { releasePath, type BlockRelease, type MarketplaceListing } from '../../../packages/sdk/src/marketplace'
 import { lazy, Suspense } from 'react'
 import { Component, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowRight, ArrowUpRight, Blocks, Check, Database, LayoutDashboard, LogOut, Moon, PanelsTopLeft, Plug, Settings, Sun } from 'lucide-react'
-import { type RemotePackage } from '../../../packages/sdk/src/index'
 import './studio.css'
 
 type Site = { name: string; description: string; theme: string }
-type Dashboard = { site: Site; activePlugins: string[]; remotePackages: RemotePackage[] }
+type Dashboard = { site: Site; marketplaceBlocks?: BlockRelease[] }
 
 async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch('/api/' + path, {
@@ -57,59 +57,56 @@ function EntryGate({ setup, done }: { setup: boolean; done: () => void }) {
     </form></main></div>
 }
 
-type Plugin = { id: string; name: string; version: string; description: string; block: string; installed: boolean; active: boolean; requiresPostgres?: boolean; source?: string; server?: boolean }
-type Submission = { id: string; name?: string; email?: string; message?: string; rating?: number; receivedAt: string }
 type PluginAction = 'install' | 'enable' | 'disable' | 'uninstall'
 
 function PluginStore({ refresh }: { refresh: () => Promise<void> }) {
-  const [search, setSearch] = useState('')
-  const [plugins, setPlugins] = useState<Plugin[]>([])
-  const [inbox, setInbox] = useState<{ plugin: Plugin; submissions: Submission[] } | null>(null)
-  const [busy, setBusy] = useState(true)
+  const [catalog, setCatalog] = useState<{ releases: MarketplaceListing[]; online: boolean; skipped?: number }>()
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  async function load() { setPlugins(await api<Plugin[]>('admin/plugins')) }
-  async function run(action: () => Promise<void>) {
-    setBusy(true)
+  async function load() {
+    const response = await fetch('/api/admin/marketplace')
+    if (response.status === 404) throw new Error('Marketplace is not configured on this Studio.')
+    if (!response.ok) throw new Error('Could not load Marketplace blocks.')
+    setCatalog(await response.json())
+  }
+  useEffect(() => { void load().catch(error => setError(error.message)) }, [])
+  async function apply(release: MarketplaceListing, action: PluginAction) {
+    if ((action === 'disable' || action === 'uninstall') && !confirm('Hide this release’s blocks? Saved block values will be kept.')) return
     setError('')
-    try { await action() } catch (e) { setError((e as Error).message) }
-    finally { setBusy(false) }
-  }
-  useEffect(() => { void run(load) }, [])
-  function apply(plugin: Plugin, action: PluginAction) {
-    if ((action === 'disable' || action === 'uninstall') && !confirm('Hide this plugin’s blocks from the published site? Saved block values will be available when you enable it again.')) return
-    void run(async () => {
-      await api('admin/plugins/' + plugin.id, 'PUT', { action })
-      if (inbox?.plugin.id === plugin.id) setInbox(null)
+    setBusy(true)
+    try {
+      await api(`admin/marketplace/${releasePath(release)}`, 'PUT', { action })
       await Promise.all([load(), refresh()])
-    })
+    } catch (error) {
+      setError((error as Error).message)
+    } finally {
+      setBusy(false)
+    }
   }
-  const shown = plugins.filter(plugin => `${plugin.name} ${plugin.description}`.toLowerCase().includes(search.toLowerCase()))
-  return <section>
-    <input className="plugin-search" aria-label="Search plugins" placeholder="Search plugins…" value={search} onChange={e => setSearch(e.target.value)} />
-    {error && <p className="error" role="alert">{error} <button onClick={() => void run(load)}>Retry</button></p>}
-    <div className="plugin-grid">{shown.map(plugin => <article className="card extension-card" key={plugin.id}>
-      <div className="plugin-heading"><Plug size={21} /><span className={`badge ${plugin.active ? 'live' : ''}`}>{plugin.active ? 'Active' : plugin.installed ? 'Disabled' : 'Available'}</span></div>
-      <h2>{plugin.name}</h2><p>{plugin.description}</p><small>Version {plugin.version}{plugin.source && ` · ${plugin.source}`} · {plugin.block} block{plugin.requiresPostgres && ' · Requires PostgreSQL'}</small>
+  if (!catalog && !error) return <p role="status">Loading Marketplace…</p>
+  return <section aria-label="Marketplace">
+    <h2>Marketplace blocks and plugins</h2>
+    {catalog && !catalog.online && <p role="status">Marketplace unavailable. Installed releases are still available.</p>}
+    {Boolean(catalog?.skipped) && <p role="status">Some releases could not be verified.</p>}
+    {error && <p role="alert">{error}</p>}
+    <div className="plugin-grid">{catalog?.releases.map(release => <article className="card extension-card" key={releasePath(release)}
+      style={new URLSearchParams(location.search).get('extension') === releasePath(release) ? { outline: '2px solid var(--ink)' } : undefined}>
+      <h3>{release.name}</h3><p>{release.description}</p>
+      <small>{release.publisher} · {release.version} · {release.format === 1 ? release.blocks.map(block => block.label).join(', ') : Object.keys(release.actions).join(', ')}</small>
+      {release.format === 2 && <p>Endpoint <code>{release.endpoint}</code></p>}
       <div className="actions">
-        {plugin.installed ? <><button disabled={busy} onClick={() => apply(plugin, plugin.active ? 'disable' : 'enable')}>{plugin.active ? 'Disable' : 'Enable'}</button>
-          <button disabled={busy} onClick={() => apply(plugin, 'uninstall')}>Uninstall</button>
-          {plugin.active && plugin.requiresPostgres && <button disabled={busy} onClick={() => void run(async () => {
-            const submissions = await api<Submission[]>(`admin/${plugin.server ? 'extensions/' : ''}${plugin.id}/inbox`)
-            setInbox({ plugin, submissions })
-          })}>{plugin.id === 'newsletter-signup' ? 'View subscribers' : 'Open inbox'}</button>}</>
-          : <button className="primary" disabled={busy} onClick={() => apply(plugin, 'install')}>Install</button>}
+        {release.format === 2 && release.installed && <button disabled={busy} onClick={async () => {
+          try {
+            const { secret } = await api<{ secret: string }>(`admin/marketplace/${releasePath(release)}/signing-secret`)
+            await navigator.clipboard.writeText(secret)
+          } catch (error) { setError((error as Error).message) }
+        }}>Copy signing secret</button>}
+        {release.installed ? <>
+          <button disabled={busy} onClick={() => void apply(release, release.active ? 'disable' : 'enable')}>{release.active ? 'Disable' : 'Enable'}</button>
+          <button disabled={busy} onClick={() => void apply(release, 'uninstall')}>Uninstall</button>
+        </> : <button className="primary" disabled={busy} onClick={() => void apply(release, 'install')}>Install</button>}
       </div>
     </article>)}</div>
-    {inbox && <section className="card extension-card contact-inbox">
-      <div className="plugin-heading"><h2>{inbox.plugin.id === 'newsletter-signup' ? 'Newsletter subscribers' : `${inbox.plugin.name} inbox`}</h2><button onClick={() => setInbox(null)}>Close inbox</button></div>
-      {inbox.submissions.length === 0 ? <p>No submissions yet.</p> : inbox.submissions.map(message => <article key={message.id}>
-        <h3>{message.name ?? (message.rating ? `Rating ${message.rating} of 5` : message.email)}</h3>
-        <small>{message.name && message.email && `${message.email} · `}{new Date(message.receivedAt).toLocaleString()}</small>
-        {message.message && <p>{message.message}</p>}
-      </article>)}
-    </section>}
-    {busy && !plugins.length && <p role="status">Loading plugins…</p>}
-    {!busy && !error && !shown.length && <p>No plugins match your search.</p>}
   </section>
 }
 
@@ -142,10 +139,10 @@ function DatabaseConnector() {
     finally { setBusy(false) }
   }
   return <form className="card extension-card database-card" onSubmit={e => { e.preventDefault(); void connect(true) }}>
-    <Database size={22} /><h2>PostgreSQL plugin database</h2>
-    <p>Connect a PostgreSQL database for plugins such as Contact Form. Studio stores the URL encrypted on the server.</p>
+    <Database size={22} /><h2>App database</h2>
+    <p>Connect PostgreSQL to store app collection records. Studio stores the URL encrypted on the server.</p>
     {configured === undefined ? (error ? <button type="button" onClick={() => { setError(''); void load() }}>Retry</button> : <p role="status">Loading connection…</p>) : <>
-      {configured ? <p>Connection saved. Test it here or install Contact Form from the Plugin Store.</p> :
+      {configured ? <p>Connection saved.</p> :
         <label>PostgreSQL connection URL<input type="password" name="connection-url" autoComplete="off" spellCheck={false} required
           maxLength={2048} placeholder="postgresql://user:password@host:5432/database" value={url} onChange={e => setUrl(e.target.value)} /></label>}
       <div className="actions"><button type="button" onClick={() => void connect(false)} disabled={busy || (!configured && !url.trim())}>Test connection</button>
@@ -160,7 +157,7 @@ const ApplicationWorkspace = lazy(() => import('./app-workspace'))
 const ApplicationRuntime = lazy(() => import('./application-runtime'))
 
 function Studio({ data, refresh, logout }: { data: Dashboard; refresh: () => Promise<void>; logout: () => Promise<void> }) {
-  const [tab, setTab] = useState('Dashboard')
+  const [tab, setTab] = useState(() => new URLSearchParams(location.search).has('extension') ? 'Plugin Store' : 'Dashboard')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [dark, setDark] = useState(() => localStorage.getItem('nova-dark') === '1')
@@ -205,7 +202,7 @@ function Studio({ data, refresh, logout }: { data: Dashboard; refresh: () => Pro
       <div className="workspace-inner">
         <div className="page-heading"><div><h1>{tab === 'Dashboard' ? 'Overview' : tab}</h1><p>{nav.find(item => item.label === tab)?.description}</p></div></div>
     {error && <p className="error" role="alert">{error}</p>}
-    {tab === 'Apps' ? <Suspense fallback={<p>Loading Apps…</p>}><ApplicationWorkspace activePlugins={data.activePlugins} remotePackages={data.remotePackages} /></Suspense> : tab === 'Plugin Store' ? <PluginStore refresh={refresh} /> : tab === 'Database' ? <DatabaseConnector /> : tab === 'Settings' ? <form className="card settings" onSubmit={e => {
+    {tab === 'Apps' ? <Suspense fallback={<p>Loading Apps…</p>}><ApplicationWorkspace marketplaceBlocks={data.marketplaceBlocks} /></Suspense> : tab === 'Plugin Store' ? <PluginStore refresh={refresh} /> : tab === 'Database' ? <DatabaseConnector /> : tab === 'Settings' ? <form className="card settings" onSubmit={e => {
       e.preventDefault(); const input = Object.fromEntries(new FormData(e.currentTarget))
       void run(async () => { await api('admin/site', 'PUT', input); await refresh() })
     }}><label>Website name<input name="name" required defaultValue={site.name} /></label><label>Description<textarea name="description" defaultValue={site.description} /></label>

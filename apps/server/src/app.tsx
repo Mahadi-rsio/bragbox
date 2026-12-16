@@ -1,3 +1,4 @@
+import { studioMarketplace, type MarketplaceService } from './marketplace'
 import { applications } from './applications'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { betterAuth } from 'better-auth'
@@ -11,13 +12,9 @@ import { bodyLimit } from 'hono/body-limit'
 import { renderToReadableStream } from 'react-dom/server'
 import { z, ZodError } from 'zod'
 import type { Database } from '../../../packages/database/src/index'
-import { postgresDatabase, PostgresChannelBindingUnavailable } from '../../../packages/database/src/postgres'
+import { PostgresChannelBindingUnavailable } from '../../../packages/database/src/postgres'
 import { connectionEncryption, connectionInput, testConnection } from './plugin-connection'
-import { visitorPluginIds, visitorStorage } from '../../../plugins/visitor-forms/server'
-import { contactStorage } from '../../../plugins/contact-form/server'
-import { loadServerPlugin, migrateServerPlugin, installedEnvelope } from './server-plugin'
-import { downloadPlugin, registryCatalog, registryConfigured } from './plugin-registry'
-import { coreReleaseId, remotePluginId, type RemotePackage, documentSchema, pluginCatalog } from '../../../packages/sdk/src/index'
+import { documentSchema } from '../../../packages/sdk/src/index'
 
 function postgresConnectionMessage(error: unknown) {
   if (error instanceof PostgresChannelBindingUnavailable) return error.message
@@ -39,10 +36,12 @@ type AppOptions = {
   baseURL: URL
   media: Hono
   d1?: D1Database
-  loadPlugin: (id: string, bytes: Buffer) => Promise<unknown>
+  marketplaceService?: MarketplaceService
+  marketplaceOrigin?: string
+  marketplaceKey?: string
 }
 
-export function createApp({ db, type, secret, bootstrap, baseURL, media, d1, loadPlugin }: AppOptions) {
+export function createApp({ db, type, secret, bootstrap, baseURL, media, d1, marketplaceOrigin, marketplaceKey, marketplaceService }: AppOptions) {
   const auth = betterAuth({
     database: { db, type }, secret, baseURL: baseURL.origin, telemetry: { enabled: false },
     emailAndPassword: { enabled: true }
@@ -62,44 +61,7 @@ export function createApp({ db, type, secret, bootstrap, baseURL, media, d1, loa
   })
   const byId = (id: string) => db.selectFrom('content').selectAll().where('id', '=', id)
   const siteSettings = () => db.selectFrom('site').selectAll().where('id', '=', 'site').executeTakeFirst()
-  const enabledPlugins = async () => (await db.selectFrom('plugin').select('id').where('active', '=', 1).where('id', '!=', coreReleaseId).execute()).map(plugin => plugin.id)
-  async function activePackages() {
-    const rows = await db.selectFrom('plugin').select('package').where('active', '=', 1).where('package', 'is not', null).execute()
-    return rows.map(row => JSON.parse(row.package!) as RemotePackage)
-  }
-  async function syncBundledPackages() {
-    if (!registryConfigured) return
-    const catalog = await registryCatalog()
-    const rows = await db.selectFrom('plugin').select(['id', 'package']).execute()
-    const syncing = [coreReleaseId, ...rows.filter(row => !row.package && !remotePluginId.safeParse(row.id).success).map(row => row.id)]
-    const results = await Promise.allSettled(syncing.map(async id => {
-      const previous = rows.find(row => row.id === id)
-      const current = previous?.package ? JSON.parse(previous.package) as RemotePackage : undefined
-      const release = catalog.find(item => item.id === id)
-      if (!release || current?.version === release.version) return
-      const releasePackage = await downloadPlugin(id, catalog)
-      const pkg = releasePackage?.pkg
-      if (!pkg || pkg.format !== 2) return
-      const values = { package: JSON.stringify(pkg) }
-      if (previous) {
-        let update = db.updateTable('plugin').set(values).where('id', '=', id)
-        update = previous.package === null ? update.where('package', 'is', null) : update.where('package', '=', previous.package)
-        await update.execute()
-      } else {
-        await db.insertInto('plugin').values({ id, active: 1, ...values }).execute()
-      }
-    }))
-    if (results.some(result => result.status === 'rejected')) console.warn('Some R2 block packages could not be synchronized.')
-  }
   const storedConnection = () => db.selectFrom('plugin_connection').select('credentials').where('id', '=', 'postgres').executeTakeFirst()
-  async function withStorage<S extends { close: () => Promise<void> }, T>(connect: (url: string) => S, action: (storage: S) => Promise<T>) {
-    const connection = await storedConnection()
-    if (!connection) throw new Error('Missing plugin database connection.')
-    const storage = connect(await encryption.open(connection.credentials))
-    try { return await action(storage) }
-    finally { await storage.close() }
-  }
-  const formEndpoints = new Set(['/api/contact-form/submit', ...visitorPluginIds.map(id => `/api/${id}/submit`)])
   const now = () => new Date().toISOString()
   const equal = (left: string, right: string) => {
     const a = Buffer.from(left)
@@ -122,8 +84,7 @@ export function createApp({ db, type, secret, bootstrap, baseURL, media, d1, loa
   app.use('/api/*', async (c, next) => {
     if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
       const origin = c.req.header('Origin')
-      const extensionForm = /^\/api\/extensions\/r2-[a-z0-9-]+\/submit$/.test(c.req.path)
-      const expectedType = isUpload(c.req.path, c.req.method) ? 'application/octet-stream' : (formEndpoints.has(c.req.path) || extensionForm) ? 'application/x-www-form-urlencoded' : 'application/json'
+      const expectedType = isUpload(c.req.path, c.req.method) ? 'application/octet-stream' : 'application/json'
       const type = c.req.header('Content-Type')?.split(';', 1)[0]?.trim()
       if (origin !== baseURL.origin || type !== expectedType) {
         return c.json({ error: 'Request origin or content type is invalid.' }, 403)
@@ -178,10 +139,13 @@ export function createApp({ db, type, secret, bootstrap, baseURL, media, d1, loa
     if (!site || !session || site.owner !== session.user.id) return c.json({ error: 'Sign in as the site administrator.' }, 401)
     await next()
   })
+  const marketplace = studioMarketplace(d1, marketplaceOrigin, marketplaceKey, secret, baseURL.origin, marketplaceService)
+  const marketplaceBlocks = async () => (await marketplace.installed(true)).filter(release => release.format === 1)
+  app.route('/', marketplace.routes)
   app.route('/', media)
   app.route('/', applications({
     db, d1, sqlite: type === 'sqlite',
-    blocks: async () => ({ activePlugins: await enabledPlugins(), remotePackages: await activePackages() }),
+    blocks: async () => ({ marketplaceBlocks: await marketplaceBlocks() }),
     owner: async () => (await siteSettings())?.owner,
     session: async headers => {
       const user = (await auth.api.getSession({ headers }))?.user
@@ -193,98 +157,11 @@ export function createApp({ db, type, secret, bootstrap, baseURL, media, d1, loa
       const databaseUrl = process.env.DATABASE_URL
       return databaseUrl && /^postgres(?:ql)?:/.test(databaseUrl) ? databaseUrl : undefined
     },
-    plugin: async (id, operation, appId, user, input) => {
-      const row = await db.selectFrom('plugin').select('executable').where('id', '=', id).where('active', '=', 1).executeTakeFirst()
-      if (!row?.executable) throw new Error('App plugin is unavailable')
-      const packageModule = await loadServerPlugin(installedEnvelope.parse(JSON.parse(row.executable)), loadPlugin)
-      const actions = packageModule.loaded.appActions
-      const declared = packageModule.payload.appOperations
-      if (packageModule.payload.id !== id || !actions || !Object.hasOwn(actions, operation) || !declared || !Object.hasOwn(declared, operation))
-        throw new Error('App plugin operation is unavailable')
-      const schema = (fields: Record<string, 'string' | 'number' | 'boolean'>) => z.strictObject(Object.fromEntries(
-        Object.entries(fields).map(([name, field]) => [name, field === 'string' ? z.string().max(8000) : field === 'number' ? z.number() : z.boolean()])
-      ))
-      const contract = declared[operation]
-      const result = await actions[operation]({ appId, user, input: schema(contract.input).parse(input) })
-      return schema(contract.output).parse(result)
-    }
+    marketplaceAction: marketplace.dispatch,
   }))
   app.get('/api/admin/dashboard', async c => {
     const site = await siteSettings()
-    return c.json({ activePlugins: await enabledPlugins(), remotePackages: await activePackages(), site: { name: site?.name, description: site?.description, theme: site?.theme } })
-  })
-  app.get('/api/admin/plugins', async c => {
-    const installed = await db.selectFrom('plugin').selectAll().execute()
-    const releases = await registryCatalog().catch(() => [])
-    const bundled = pluginCatalog.map(({ id, name, version, description, requiresPostgres, block }) => {
-      const record = installed.find(plugin => plugin.id === id)
-      const release = record?.package ? JSON.parse(record.package) as RemotePackage : releases.find(item => item.id === id)
-      return { id, name: release?.name ?? name, version: release?.version ?? version, description: release?.description ?? description,
-        requiresPostgres, block: block.label, installed: !!record, active: record?.active === 1, source: release ? 'R2' : undefined }
-    })
-    const remote = new Map(releases.filter(item => remotePluginId.safeParse(item.id).success).map(release => [release.id, {
-      id: release.id, name: release.name, version: release.version, description: release.description,
-      block: release.name, installed: false, active: false, source: 'R2', requiresPostgres: !!release.server, server: !!release.server
-    }]))
-    for (const row of installed) {
-      if (!row.package || !remotePluginId.safeParse(row.id).success) continue
-      const { id, name, version, description, format } = JSON.parse(row.package) as RemotePackage
-      remote.set(id, { id, name, version, description, block: name, installed: true, active: row.active === 1, source: 'R2',
-        requiresPostgres: format === 3, server: format === 3 })
-    }
-    return c.json([...bundled, ...remote.values()])
-  })
-  app.put('/api/admin/plugins/:id', async c => {
-    const id = c.req.param('id')
-    const plugin = pluginCatalog.find(plugin => plugin.id === id)
-    const remote = remotePluginId.safeParse(id).success
-    if (!plugin && !remote) return c.json({ error: 'Plugin not found.' }, 404)
-    const { action } = z.object({ action: z.enum(['install', 'enable', 'disable', 'uninstall']) }).parse(await c.req.json())
-    let serialized: string | null = null
-    let executable: string | null = null
-    if (action === 'install' && (remote || registryConfigured)) {
-      if (await db.selectFrom('plugin').select('id').where('id', '=', id).executeTakeFirst()) return c.json({ ok: true })
-      try {
-        const release = await downloadPlugin(id)
-        if (!release) return c.json({ error: 'Plugin not found in the R2 catalog.' }, 404)
-        serialized = JSON.stringify(release.pkg)
-        if (release.envelope) executable = JSON.stringify(release.envelope)
-      } catch { return c.json({ error: 'The R2 package could not be downloaded or verified.' }, 502) }
-    }
-    if (plugin?.requiresPostgres && (action === 'install' || action === 'enable')) {
-      if (!await storedConnection()) return c.json({ error: `Add a PostgreSQL connection in Database before installing ${plugin.name}.` }, 409)
-      const visitorId = visitorPluginIds.find(value => value === id)
-      const connect = visitorId ? (url: string) => visitorStorage(url, visitorId) : contactStorage
-      try { await withStorage<{ migrate: () => Promise<void>; close: () => Promise<void> }, void>(connect, storage => storage.migrate()) }
-      catch { return c.json({ error: `${plugin.name} migrations failed. Check PostgreSQL connectivity and permission to create tables and indexes.` }, 503) }
-    }
-    if (action === 'enable' && remote) {
-      const installed = await db.selectFrom('plugin').select('executable').where('id', '=', id).executeTakeFirst()
-      executable = installed?.executable ?? null
-    }
-    if (executable) {
-      const connection = await storedConnection()
-      if (!connection) return c.json({ error: 'Connect PostgreSQL before activating this server plugin.' }, 409)
-      try {
-        const plugin = await loadServerPlugin(installedEnvelope.parse(JSON.parse(executable)), loadPlugin)
-        if (plugin.payload.id !== id) return c.json({ error: 'Plugin identity mismatch.' }, 422)
-        const database = postgresDatabase<never>(await encryption.open(connection.credentials))
-        try { await migrateServerPlugin(database, plugin) }
-        finally { await database.destroy() }
-      } catch {
-        return c.json({ error: 'Server plugin verification or migration failed.' }, 502)
-      }
-    }
-    if (action === 'install') {
-      try { await db.insertInto('plugin').values({ id, active: 1, package: serialized, executable }).execute() }
-      catch (error) { if (!conflict(error)) throw error }
-    } else if (action === 'uninstall') {
-      await db.deleteFrom('plugin').where('id', '=', id).execute()
-    } else {
-      const result = await db.updateTable('plugin').set({ active: action === 'enable' ? 1 : 0 }).where('id', '=', id).executeTakeFirst()
-      if (!result.numUpdatedRows && !await db.selectFrom('plugin').select('id').where('id', '=', id).executeTakeFirst()) return c.json({ error: 'Install the plugin first.' }, 409)
-    }
-    return c.json({ ok: true })
+    return c.json({ marketplaceBlocks: await marketplaceBlocks(), site: { name: site?.name, description: site?.description, theme: site?.theme } })
   })
   app.get('/api/admin/database', async c => {
     if (type !== 'postgres') return c.json({ engine: type, postgres: false })
@@ -321,72 +198,6 @@ export function createApp({ db, type, secret, bootstrap, baseURL, media, d1, loa
     }
     return c.json({ configured: true })
   })
-  app.get('/api/admin/contact-form/inbox', async c => {
-    const site = await siteSettings()
-    if (!site || !(await enabledPlugins()).includes('contact-form')) return c.json({ error: 'Enable Contact Form to open its inbox.' }, 409)
-    try { return c.json(await withStorage(contactStorage, storage => storage.inbox(site.owner))) }
-    catch { return c.json({ error: 'Could not load submissions from PostgreSQL.' }, 503) }
-  })
-  app.post('/api/contact-form/submit', async c => {
-    const site = await siteSettings()
-    if (!site || !(await enabledPlugins()).includes('contact-form')) return c.notFound()
-    const input = z.object({
-      name: z.string().trim().min(1).max(120),
-      email: z.email().max(254),
-      message: z.string().trim().min(1).max(4000),
-      website: z.string().max(2000).optional()
-    }).safeParse(await c.req.parseBody())
-    if (!input.success) return c.text('Enter a valid name, email, and message.', 400)
-    const { website, ...submission } = input.data
-    if (!website) {
-      try { await withStorage(contactStorage, storage => storage.save(site.owner, submission)) }
-      catch { return c.text('The form could not be submitted. Try again shortly.', 503) }
-    }
-    return c.html('<!doctype html><html lang="en"><meta charset="utf-8"><title>Message sent</title><main><h1>Message sent</h1><p>Thanks for getting in touch.</p><p><a href="/">Return to the website</a></p></main></html>')
-  })
-  for (const plugin of visitorPluginIds) {
-    const connect = (url: string) => visitorStorage(url, plugin)
-    app.get(`/api/admin/${plugin}/inbox`, async c => {
-      const site = await siteSettings()
-      if (!site || !(await enabledPlugins()).includes(plugin)) return c.json({ error: 'Enable the plugin to view its submissions.' }, 409)
-      try { return c.json(await withStorage(connect, storage => storage.inbox(site.owner))) }
-      catch { return c.json({ error: 'Could not load submissions from PostgreSQL.' }, 503) }
-    })
-    app.post(`/api/${plugin}/submit`, async c => {
-      const site = await siteSettings()
-      if (!site || !(await enabledPlugins()).includes(plugin)) return c.notFound()
-      const body = await c.req.parseBody()
-      try {
-        const accepted = await withStorage(connect, storage => storage.submit(site.owner, body))
-        if (!accepted) return c.text('Check the form fields and try again.', 400)
-      } catch { return c.text('The form could not be submitted. Try again shortly.', 503) }
-      const title = plugin === 'newsletter-signup' ? 'Thanks for signing up' : 'Thanks for your feedback'
-      return c.html(`<!doctype html><html lang="en"><meta charset="utf-8"><title>${title}</title><main><h1>${title}</h1><p><a href="/">Return to the website</a></p></main></html>`)
-    })
-  }
-  for (const scope of ['public', 'admin'] as const) {
-    const prefix = scope === 'admin' ? '/api/admin/extensions' : '/api/extensions'
-    app.all(`${prefix}/:id/*`, async c => {
-      const { id } = c.req.param()
-      if (!remotePluginId.safeParse(id).success) return c.notFound()
-      const row = await db.selectFrom('plugin').select('executable').where('id', '=', id).where('active', '=', 1).executeTakeFirst()
-      if (!row?.executable) return c.notFound()
-      const site = await siteSettings()
-      const connection = await storedConnection()
-      if (!site || !connection) return c.json({ error: 'Plugin database unavailable.' }, 503)
-      try {
-        const plugin = await loadServerPlugin(installedEnvelope.parse(JSON.parse(row.executable)), loadPlugin)
-        if (plugin.payload.id !== id) return c.notFound()
-        const database = postgresDatabase<never>(await encryption.open(connection.credentials))
-        try {
-          const publicRoutes = new Hono().basePath(`/api/extensions/${id}`)
-          const adminRoutes = new Hono().basePath(`/api/admin/extensions/${id}`)
-          plugin.loaded.register({ db: database, siteId: site.owner, publicRoutes, adminRoutes })
-          return await (scope === 'admin' ? adminRoutes : publicRoutes).fetch(c.req.raw)
-        } finally { await database.destroy() }
-      } catch { return c.json({ error: 'Server plugin unavailable.' }, 503) }
-    })
-  }
   app.put('/api/admin/site', async c => {
     const input = z.object({ name: installationInput.shape.name, description: installationInput.shape.description, theme: themes }).parse(await c.req.json())
     await db.updateTable('site').set(input).where('id', '=', 'site').execute()
@@ -446,5 +257,5 @@ export function createApp({ db, type, secret, bootstrap, baseURL, media, d1, loa
     return new Response(stream, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
   })
 
-  return { app, syncBundledPackages }
+  return { app }
 }

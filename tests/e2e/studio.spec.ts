@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { availableBlocks, makeBlock } from '../../packages/sdk/src/index'
+import { randomUUID } from 'node:crypto'
 
 test('set up Studio, verify retired routes, and publish apps', async ({ page }) => {
   await page.goto('/admin')
@@ -17,24 +17,14 @@ test('set up Studio, verify retired routes, and publish apps', async ({ page }) 
   await expect(page.getByRole('button', { name: 'Pages', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Posts', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Plugin Store', exact: true }).click()
-  const announcement = page.getByRole('article').filter({ hasText: 'Announcement Bar' })
-  await announcement.getByRole('button', { name: 'Install', exact: true }).click()
-  await expect(announcement.getByText('Active', { exact: true })).toBeVisible()
-  if (process.env.PLUGIN_REGISTRY_URL) {
-    await expect(announcement.getByText(/R2/)).toBeVisible()
-    const dashboard = await (await page.request.get('/api/admin/dashboard')).json()
-    expect(dashboard.remotePackages.map((pkg: { id: string }) => pkg.id)).toEqual(expect.arrayContaining(['nova-core', 'announcement']))
-    const panel = page.getByRole('article').filter({ hasText: 'Content Panel' })
-    await panel.getByRole('button', { name: 'Install', exact: true }).click()
-    await expect(panel.getByText('Active', { exact: true })).toBeVisible()
-  }
+  await expect(page.getByRole('alert')).toHaveText('Marketplace is not configured on this Studio.')
+  expect((await page.request.get('/api/admin/plugins')).status()).toBe(404)
   await page.getByRole('button', { name: 'Database', exact: true }).click()
   const url = page.getByLabel('PostgreSQL connection URL')
   await url.fill('mysql://user@localhost/test')
   await page.getByRole('button', { name: 'Test connection' }).click()
   await expect(page.getByRole('alert')).toContainText('Enter a PostgreSQL URL')
   const postgres = process.env.PLAYWRIGHT_PLUGIN_DATABASE_URL
-  const signed = !!(postgres && process.env.PLUGIN_REGISTRY_URL && process.env.PLUGIN_SIGNING_PUBLIC_KEYS)
   if (postgres) test.setTimeout(90_000)
   if (postgres) {
     await url.fill(postgres)
@@ -43,25 +33,6 @@ test('set up Studio, verify retired routes, and publish apps', async ({ page }) 
     await page.getByRole('button', { name: 'Save connection' }).click()
     await expect(page.getByRole('status')).toContainText('connection saved')
     await expect(url).toHaveCount(0)
-    await page.getByRole('button', { name: 'Plugin Store', exact: true }).click()
-    const contact = page.getByRole('article').filter({ hasText: 'Contact Form' })
-    await contact.getByRole('button', { name: 'Install', exact: true }).click()
-    await expect(contact.getByText('Active', { exact: true })).toBeVisible()
-    for (const name of ['Newsletter Signup', 'Feedback Collection']) {
-      const plugin = page.getByRole('article').filter({ hasText: name })
-      await plugin.getByRole('button', { name: 'Install', exact: true }).click()
-      await expect(plugin.getByText('Active', { exact: true })).toBeVisible()
-    }
-    if (signed) {
-      const waitlist = page.getByRole('article').filter({ hasText: 'Launch Waitlist' })
-      await waitlist.getByRole('button', { name: 'Install', exact: true }).click()
-      await expect(waitlist.getByText('Active', { exact: true })).toBeVisible()
-      const dashboard = await (await page.request.get('/api/admin/dashboard')).json()
-      const pkg = dashboard.remotePackages.find((item: { id: string }) => item.id === 'r2-launch-waitlist')
-      expect(pkg.format).toBe(3)
-      expect(pkg.version).toBe('1.0.1')
-      expect(pkg).not.toHaveProperty('module')
-    }
   }
   await page.getByRole('button', { name: 'Dashboard' }).click()
   const origin = new URL(page.url()).origin
@@ -69,22 +40,12 @@ test('set up Studio, verify retired routes, and publish apps', async ({ page }) 
   const createLegacy = await page.request.post('/api/admin/content', { headers, data: { title: 'About our work', kind: 'page' } })
   expect(createLegacy.ok()).toBeTruthy()
   const legacy = await createLegacy.json()
-  const dashboard = await (await page.request.get('/api/admin/dashboard')).json()
-  const definitions = availableBlocks(dashboard.activePlugins, dashboard.remotePackages)
-  const block = (label: string, props: Record<string, string> = {}) => {
-    const definition = definitions.find(item => item.label === label)!
-    const instance = makeBlock(definition.name, definitions)
-    return { ...instance, props: { ...instance.props, ...props } }
-  }
   const upload = await page.request.post('/api/admin/media?name=Banner.png', {
     headers: { ...headers, 'Content-Type': 'application/octet-stream' }, data: await page.screenshot()
   })
   expect(upload.ok()).toBeTruthy()
-  const blocks = [block('Paragraph', { text: 'Made with good intentions.' }),
-    block('Announcement Bar', { message: 'New work is available.' }), block('Image', { src: '/media/' + await upload.json() })]
-  if (postgres) blocks.push(...['Contact Form', 'Newsletter Signup', 'Feedback Collection'].map(name => block(name)))
-  if (signed) blocks.push(block('Launch Waitlist'))
-  if (process.env.PLUGIN_REGISTRY_URL) blocks.push(block('Content Panel', { heading: 'Installed from R2' }))
+  const blocks = [{ id: randomUUID(), type: 'core/image', version: 1, props: { src: '/media/' + await upload.json() } }]
+  expect((await page.request.get(blocks[0].props.src)).ok()).toBeTruthy()
   const published = await page.request.put(`/api/admin/content/${legacy.id}`, { headers, data: {
     title: legacy.title, slug: 'about', action: 'publish', version: legacy.version,
     document: { schemaVersion: 1, blocks, layout: { columns: 2, gap: 24 } }
@@ -92,74 +53,22 @@ test('set up Studio, verify retired routes, and publish apps', async ({ page }) 
   expect(published.ok()).toBeTruthy()
   expect((await page.request.get('/about')).status()).toBe(404)
   expect((await page.request.get('/blog')).status()).toBe(404)
-  const extensionApp = await page.request.post('/api/admin/apps', { headers, data: {
-    title: 'Extension test', slug: 'extensions-test', template: 'blank'
-  } })
-  expect(extensionApp.ok()).toBeTruthy()
-  const extensionId = (await extensionApp.json()).id
-  const fixture = await (await page.request.get(`/api/admin/apps/${extensionId}`)).json()
-  const extensionDocument = JSON.parse(fixture.draft)
-  extensionDocument.screens[0].nodes = blocks.map(block => ({
-    id: block.id, type: `cms:${block.version}:${block.type}`, props: block.props
+  const marketplacePack = {
+    format: 1, publisher: 'demo', package: 'design', version: '1.0.0', name: 'Design pack',
+    description: '', sha256: '0'.repeat(64), blocks: [
+      { id: 'cta', label: 'Call to Action', fields: { title: { label: 'Heading', type: 'text', default: 'Explore the project' } } }
+    ]
+  }
+  for (const path of ['**/api/admin/dashboard', '**/api/apps/mobile-studio']) {
+    await page.route(path, async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...await response.json(), marketplaceBlocks: [marketplacePack] } })
+    })
+  }
+  await page.route('**/marketplace-frame/demo/design/1.0.0', route => route.fulfill({
+    contentType: 'text/html', headers: { 'Content-Security-Policy': "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'" },
+    body: '<h2></h2><script>addEventListener("message", event => { if (event.source !== parent || event.data.type !== "bragbox:render") return; document.querySelector("h2").textContent = event.data.values.title; parent.postMessage({type:"bragbox:resize",height:84},"*"); });</script>'
   }))
-  expect((await page.request.put(`/api/admin/apps/${extensionId}`, { headers, data: {
-    version: fixture.version, document: extensionDocument, publish: true
-  } })).ok()).toBeTruthy()
-  await page.goto('/apps/extensions-test/')
-  await expect.poll(() => page.locator('.site-image').evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
-  await expect(page.getByText('Made with good intentions.')).toBeVisible()
-  await expect(page.getByText('New work is available.')).toBeVisible()
-  if (process.env.PLUGIN_REGISTRY_URL) {
-    await expect(page.getByRole('heading', { name: 'Installed from R2' })).toBeVisible()
-  }
-  if (postgres) {
-    await page.getByLabel('Name', { exact: true }).fill('A site visitor')
-    await page.locator('form[action="/api/contact-form/submit"]').getByLabel('Email', { exact: true }).fill('visitor@example.test')
-    await page.getByLabel('Message', { exact: true }).fill('A message saved in PostgreSQL.')
-    await page.getByRole('button', { name: 'Send message' }).click()
-    await expect(page.getByRole('heading', { name: 'Message sent' })).toBeVisible()
-    await page.goto('/admin')
-    await page.getByRole('button', { name: 'Plugin Store', exact: true }).click()
-    await page.getByRole('article').filter({ hasText: 'Contact Form' }).getByRole('button', { name: 'Open inbox' }).click()
-    await expect(page.getByText('A message saved in PostgreSQL.')).toBeVisible()
-    for (const email of ['subscriber@example.test', 'SUBSCRIBER@example.test']) {
-      await page.goto('/apps/extensions-test/')
-      const signup = page.locator('form[action="/api/newsletter-signup/submit"]')
-      await signup.getByLabel('Email').fill(email)
-      await signup.getByRole('checkbox').check()
-      await signup.getByRole('button', { name: 'Subscribe' }).click()
-      await expect(page.getByRole('heading', { name: 'Thanks for signing up' })).toBeVisible()
-    }
-    await page.goto('/apps/extensions-test/')
-    const feedback = page.locator('form[action="/api/feedback-collection/submit"]')
-    await feedback.getByRole('combobox').selectOption('4')
-    await feedback.getByLabel('Comment (optional)', { exact: true }).fill('The site was easy to use.')
-    await feedback.getByRole('button', { name: 'Send feedback' }).click()
-    await expect(page.getByRole('heading', { name: 'Thanks for your feedback' })).toBeVisible()
-    await page.goto('/admin')
-    await page.getByRole('button', { name: 'Plugin Store', exact: true }).click()
-    await page.getByRole('button', { name: 'View subscribers' }).click()
-    await expect(page.getByRole('heading', { name: 'subscriber@example.test', exact: true })).toHaveCount(1)
-    await page.getByRole('article').filter({ hasText: 'Feedback Collection' }).getByRole('button', { name: 'Open inbox' }).click()
-    await expect(page.getByRole('heading', { name: 'Rating 4 of 5' })).toBeVisible()
-    await expect(page.getByText('The site was easy to use.')).toBeVisible()
-  }
-  if (signed) {
-    await page.goto('/apps/extensions-test/')
-    const waitlist = page.locator('form[action="/api/extensions/r2-launch-waitlist/submit"]')
-    await waitlist.getByLabel('Email').fill('launch@example.test')
-    await waitlist.getByRole('button', { name: 'Join the waitlist' }).click()
-    await expect(page.getByRole('heading', { name: 'You’re on the waitlist' })).toBeVisible()
-    const visitor = await page.context().browser()!.newContext()
-    try {
-      const protectedResponse = await visitor.request.get(new URL('/api/admin/extensions/r2-launch-waitlist/inbox', page.url()).href)
-      expect(protectedResponse.status()).toBe(401)
-    } finally { await visitor.close() }
-    await page.goto('/admin')
-    await page.getByRole('button', { name: 'Plugin Store', exact: true }).click()
-    await page.getByRole('article').filter({ hasText: 'Launch Waitlist' }).getByRole('button', { name: 'Open inbox' }).click()
-    await expect(page.getByRole('heading', { name: 'launch@example.test', exact: true })).toBeVisible()
-  }
   await page.setViewportSize({ width: 360, height: 740 })
   await page.goto('/admin')
   const mobileNavigation = page.getByRole('navigation', { name: 'Studio navigation' })
@@ -180,7 +89,7 @@ test('set up Studio, verify retired routes, and publish apps', async ({ page }) 
   const document = JSON.parse(draft.draft)
   document.shared = [
     { id: 'shared-header', type: 'Header', props: { brand: 'Mobile brand', tagline: 'Anywhere', navigation: 'show' } },
-    { id: 'shared-call-to-action', type: 'DesignCallToAction', props: {
+    { id: 'shared-call-to-action', type: 'market:demo/design/1.0.0/cta', props: {
       title: 'Explore the project', description: 'Read the project notes.',
       linkLabel: 'Project notes', linkUrl: 'https://example.com/notes'
     } },
@@ -203,24 +112,78 @@ test('set up Studio, verify retired routes, and publish apps', async ({ page }) 
   await expect(page.getByLabel('Variable key')).toBeHidden()
   await editorNavigation.getByRole('button', { name: 'Design' }).click()
   await page.getByLabel('Active screen').selectOption('@shared')
-  const canvas = page.frameLocator('.app-builder-canvas iframe')
+  const canvas = page.frameLocator('.app-builder-canvas iframe').first()
   await expect(canvas.getByText('Anywhere', { exact: true })).toBeVisible()
-  await expect(canvas.locator('.design-block-cta')).toHaveCSS('background-color', 'rgb(32, 62, 51)')
+  const blockFrame = canvas.frameLocator('iframe[title="Call to Action"]')
+  await expect(blockFrame.getByRole('heading', { name: 'Explore the project' })).toBeVisible()
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  await expect(page.frameLocator('iframe[title="Call to Action"]').getByRole('heading', { name: 'Explore the project' })).toBeVisible()
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await expect(blockFrame.getByRole('heading', { name: 'Explore the project' })).toBeVisible()
+  expect((await page.locator('.app-builder-canvas').boundingBox())!.y).toBeLessThan(205)
+  await page.getByText('Blocks', { exact: true }).click()
+  const addBlock = page.getByRole('button', { name: 'Add Call to Action', exact: true })
+  await addBlock.click()
+  await addBlock.click()
+  const blockElements = canvas.locator('iframe[title="Call to Action"]')
+  await expect(blockElements).toHaveCount(3)
+  const drawerBlock = page.getByRole('region', { name: 'Design' }).getByTestId('drawer-item:puck-safe-market_cdemo/design/1.0.0/cta').getByText('Call to Action', { exact: true })
+  const targetBlock = blockElements.nth(1)
+  await drawerBlock.scrollIntoViewIfNeeded()
+  const source = (await drawerBlock.boundingBox())!
+  const target = (await targetBlock.boundingBox())!
+  await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height * 0.8, { steps: 25 })
+  await page.mouse.up()
+  await expect(blockElements).toHaveCount(4)
+  const touch = await page.context().newCDPSession(page)
+  await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true })
+  const touchSource = (await drawerBlock.boundingBox())!
+  const touchTarget = (await blockElements.nth(1).boundingBox())!
+  const start = { x: touchSource.x + touchSource.width / 2, y: touchSource.y + touchSource.height / 2 }
+  const end = { x: touchTarget.x + touchTarget.width / 2, y: touchTarget.y + touchTarget.height * 0.8 }
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] })
+  await expect(canvas.locator('[data-puck-dragging]')).toHaveCount(1)
+  for (let step = 1; step <= 18; step++) {
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{
+      x: start.x + (end.x - start.x) * step / 18, y: start.y + (end.y - start.y) * step / 18
+    }] })
+  }
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await touch.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+  await touch.detach()
+  await expect(blockElements).toHaveCount(5)
+  await page.getByText('Blocks', { exact: true }).click()
   await canvas.getByText('Anywhere', { exact: true }).click()
   await page.getByText('Fields', { exact: true }).click()
   await page.getByRole('textbox', { name: 'Tagline' }).fill('Built on mobile')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
   await page.getByRole('button', { name: 'Publish app', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: 'App published' })).toBeVisible()
+  const publishedApp = await (await page.request.get(`/api/admin/apps/${id}`)).json()
+  const addedBlocks = JSON.parse(publishedApp.live).shared.filter((node: { type: string }) => node.type === 'market:demo/design/1.0.0/cta')
+  expect(addedBlocks).toHaveLength(5)
+  expect(new Set(addedBlocks.map((node: { id: string }) => node.id)).size).toBe(5)
   await editorNavigation.getByRole('button', { name: 'Releases' }).click()
   await expect(page.getByRole('link', { name: 'Open live app' })).toHaveAttribute('href', '/apps/mobile-studio/')
   await expect(page.getByRole('button', { name: /Restore version / })).toBeVisible()
   await page.goto('/apps/mobile-studio/')
   await expect(page.locator('.app-header-block')).toContainText('Built on mobile')
-  await expect(page.locator('.design-block-cta')).toHaveCSS('background-color', 'rgb(32, 62, 51)')
-  await expect(page.getByRole('link', { name: 'Project notes' })).toHaveAttribute('href', 'https://example.com/notes')
+  const publishedBlocks = page.locator('iframe[title="Call to Action"]')
+  await expect(publishedBlocks).toHaveCount(5)
+  for (let index = 0; index < 5; index++) {
+    await expect(publishedBlocks.nth(index).contentFrame().getByRole('heading', { name: 'Explore the project' })).toBeVisible()
+  }
   await expect(page.locator('.app-footer-block').getByRole('link', { name: 'Contact' })).toHaveAttribute('href', 'mailto:hello@example.test')
   await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/admin')
+  await page.getByRole('button', { name: 'Apps', exact: true }).click()
+  const mobileApp = page.locator('[data-slot=card]').filter({ has: page.getByRole('heading', { name: 'Mobile studio', exact: true }) })
+  page.once('dialog', dialog => dialog.accept())
+  await mobileApp.getByRole('button', { name: 'Delete app', exact: true }).click()
+  await expect(mobileApp).toHaveCount(0)
+  expect((await page.request.get(`/api/admin/apps/${id}`)).status()).toBe(404)
   if (postgres) {
     await page.goto('/admin')
     await page.getByRole('button', { name: 'Apps', exact: true }).click()

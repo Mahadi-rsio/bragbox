@@ -1,0 +1,16 @@
+:root { color: #1d322a; font: 16px/1.55 system-ui, sans-serif; }
+body { margin: 0; }
+#block { display: flow-root; overflow-wrap: anywhere; }
+h1, h2, h3, figure, p { margin: 0 0 .75rem; }
+img { max-width: 100%; height: auto; }
+a { color: #1b5942; }
+.site-hero, .site-announcement, .site-hours, .site-testimonial { background: #ecf2e7; padding: 1rem; border-radius: .75rem; }
+.site-button { display: inline-block; padding: .5rem .8rem; background: #204738; color: #fff; border-radius: .4rem; text-decoration: none; }
+.site-feature-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .65rem; }
+.site-feature-grid article { padding: .8rem; border: 1px solid #d6dfd1; border-radius: .6rem; }
+.site-hours dl > div { display: flex; justify-content: space-between; gap: 1rem; border-top: 1px solid #d6dfd1; padding: .35rem 0; }
+.site-hours dd { margin: 0; text-align: end; }
+.site-testimonial figcaption { display: flex; align-items: center; gap: .6rem; }
+.site-testimonial figcaption img { border-radius: 50%; }
+.site-testimonial figcaption span { display: block; }
+.site-copy { white-space: pre-line; }

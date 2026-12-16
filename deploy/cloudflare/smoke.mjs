@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import { Miniflare } from 'miniflare'
 
 const origin = 'http://localhost'
@@ -14,8 +14,11 @@ const runtime = new Miniflare({
 
 try {
   const database = await runtime.getD1Database('DB')
-  const schema = await readFile('deploy/cloudflare/migrations/0001_initial.sql', 'utf8')
-  await database.batch(schema.split(';').map(sql => sql.trim()).filter(Boolean).map(sql => database.prepare(sql)))
+  const directory = 'deploy/cloudflare/migrations'
+  for (const file of (await readdir(directory)).filter(name => name.endsWith('.sql')).sort()) {
+    const schema = await readFile(`${directory}/${file}`, 'utf8')
+    await database.batch(schema.split(';').map(sql => sql.trim()).filter(Boolean).map(sql => database.prepare(sql)))
+  }
   let cookie
   async function request(path, status, method = 'GET', body, contentType = 'application/json', credentials = cookie) {
     const headers = { Origin: origin }
