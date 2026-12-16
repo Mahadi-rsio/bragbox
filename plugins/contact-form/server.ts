@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { Migrator, type Migration } from 'kysely/migration'
-import { postgresDatabase } from '../../packages/database/src/index'
+import { postgresDatabase } from '../../packages/database/src/postgres'
 
 interface ContactDatabase {
   nova_contact_submission: { id: string; siteId: string; name: string; email: string; message: string; receivedAt: Date }

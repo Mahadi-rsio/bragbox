@@ -43,10 +43,10 @@ export function verifyModule(payload: ReturnType<typeof verifyPlugin>, artifact?
   return artifact
 }
 
-export async function loadServerPlugin(envelope: SignedEnvelope) {
+export async function loadServerPlugin(envelope: SignedEnvelope, load: (id: string, bytes: Buffer) => Promise<unknown>) {
   const payload = verifyPlugin(envelope)
   const moduleBytes = verifyModule(payload, envelope.artifact ? Buffer.from(envelope.artifact, 'base64') : undefined)
-  const loaded = (await import(`data:text/javascript;base64,${moduleBytes.toString('base64')}`)).default as ExtensionModule | undefined
+  const loaded = await load(payload.id, moduleBytes) as ExtensionModule | undefined
   if (!loaded || typeof loaded.register !== 'function' || !loaded.migrations || typeof loaded.migrations !== 'object' ||
       Object.values(loaded.migrations).some(migration => typeof migration?.up !== 'function')) {
     throw new Error('Invalid server plugin exports.')

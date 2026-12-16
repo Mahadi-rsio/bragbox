@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto'
 import { sql } from 'kysely'
 import { z } from 'zod'
-import { postgresDatabase } from '../../../packages/database/src/index'
+import { postgresDatabase } from '../../../packages/database/src/postgres'
 
 export const connectionInput = z.object({
   url: z.string().trim().max(2048).refine(value => {

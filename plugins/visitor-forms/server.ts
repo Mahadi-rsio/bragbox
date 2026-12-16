@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { Migrator, type Migration } from 'kysely/migration'
 import { z } from 'zod'
-import { postgresDatabase } from '../../packages/database/src/index'
+import { postgresDatabase } from '../../packages/database/src/postgres'
 
 interface VisitorDatabase {
   nova_newsletter_subscriber: { id: string; siteId: string; email: string; receivedAt: Date }

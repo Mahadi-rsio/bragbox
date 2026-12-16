@@ -32,6 +32,10 @@ Fly creates the volume on first deployment. Keep the app at one Machine while it
 
 For one-click deployments from GitHub, create an app-scoped deploy token with `fly tokens create deploy -a bragbox` and store it as the repository Actions secret `FLY_API_TOKEN`. Set the repository Actions variable `FLY_APP_NAME` if you chose a different app name. Then open **Actions → Deploy to Fly.io → Run workflow**.
 
+## Run on Cloudflare Workers
+
+For a serverless installation, deploy the Worker with D1 for Studio data, R2 for media, and Workers Static Assets for the interface. See the [Cloudflare deployment guide](docs/cloudflare-workers.md).
+
 ## Edit blocks and install plugins
 
 Open an app in Studio to edit blocks, preview the draft, and publish it. See [the App Builder guide](docs/application-builder.md).

@@ -4,7 +4,9 @@ import { Hono } from 'hono'
 import { sql, type Kysely } from 'kysely'
 import { Migrator } from 'kysely/migration'
 import { z } from 'zod'
-import { postgresDatabase, type Database } from '../../../packages/database/src/index'
+import type { Database } from '../../../packages/database/src/index'
+import { postgresDatabase } from '../../../packages/database/src/postgres'
+import type { D1Database } from '@cloudflare/workers-types'
 import { applicationSchema, taskTemplate, type Application, type Collection, type Scalar } from '../../../packages/sdk/src/application'
 
 type AppRows = {
@@ -14,6 +16,7 @@ type Session = { id: string; email: string; name: string }
 type Context = {
   db: Kysely<Database>
   sqlite: boolean
+  d1?: D1Database
   owner: () => Promise<string | undefined>
   session: (headers: Headers) => Promise<Session | undefined>
   connection: () => Promise<string | undefined>
@@ -48,6 +51,37 @@ function valuesFor(collection: Collection, input: unknown) {
     return [field.name, value]
   }))
   return z.strictObject(shape).parse(input)
+}
+
+async function saveD1(database: D1Database, id: string, version: number, document: string, publish: boolean) {
+  const update = publish
+    ? database.prepare('UPDATE application SET draft = ?, live = ?, version = version + 1 WHERE id = ? AND version = ?').bind(document, document, id, version)
+    : database.prepare('UPDATE application SET draft = ?, version = version + 1 WHERE id = ? AND version = ?').bind(document, id, version)
+  const queries = publish ? [
+    database.prepare('INSERT INTO app_revision (appId, version, document) SELECT id, version + 1, ? FROM application WHERE id = ? AND version = ?')
+      .bind(document, id, version),
+    update
+  ] : [update]
+  const results = await database.batch(queries)
+  return results.at(-1)?.meta.changes === 1
+}
+
+async function acceptD1(database: D1Database, tokenHash: string, invite: Database['app_invite'], userId: string,
+  account?: { name: string; credential: string }) {
+  const now = new Date().toISOString()
+  const validInvite = 'SELECT 1 FROM app_invite WHERE tokenHash = ? AND expiresAt > ?'
+  const member = database.prepare(`INSERT INTO app_member (appId, userId, role)
+    SELECT ?, ?, ? WHERE EXISTS (${validInvite}) ON CONFLICT (appId, userId) DO NOTHING`)
+    .bind(invite.appId, userId, invite.role, tokenHash, now)
+  const consume = database.prepare('DELETE FROM app_invite WHERE tokenHash = ? AND expiresAt > ?').bind(tokenHash, now)
+  const createAccount = account ? [
+    database.prepare(`INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt)
+      SELECT ?, ?, ?, 0, ?, ? WHERE EXISTS (${validInvite})`).bind(userId, account.name, invite.email, now, now, tokenHash, now),
+    database.prepare(`INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt)
+      SELECT ?, ?, 'credential', ?, ?, ?, ? WHERE EXISTS (${validInvite})`).bind(randomUUID(), userId, userId, account.credential, now, now, tokenHash, now)
+  ] : []
+  const results = await database.batch([...createAccount, member, consume])
+  return results.at(-1)?.meta.changes === 1
 }
 
 export function applications(ctx: Context) {
@@ -104,7 +138,7 @@ export function applications(ctx: Context) {
         if (!migrated) return c.json({ error: 'Connect PostgreSQL in Studio → Database before publishing collections.' }, 422)
       } catch { return c.json({ error: 'Could not prepare the app collections database.' }, 503) }
     }
-    const saved = await db.transaction().execute(async tx => {
+    const saved = ctx.d1 ? await saveD1(ctx.d1, id, version, json, publish) : await db.transaction().execute(async tx => {
       const result = await tx.updateTable('application').set({
         draft: json, version: version + 1, ...(publish ? { live: json } : {})
       }).where('id', '=', id).where('version', '=', version).executeTakeFirst()
@@ -154,7 +188,8 @@ export function applications(ctx: Context) {
     if (!user && (!name || !password)) return c.json({ email: invite.email, needsAccount: true })
     const userId = user?.id ?? randomUUID()
     const credential = !user && password ? await hashPassword(password) : undefined
-    const accepted = await db.transaction().execute(async tx => {
+    const accepted = ctx.d1 ? await acceptD1(ctx.d1, tokenHash, invite, userId, credential && name ? { name, credential } : undefined)
+      : await db.transaction().execute(async tx => {
       const used = await tx.deleteFrom('app_invite').where('tokenHash', '=', tokenHash).where('expiresAt', '>', new Date().toISOString()).executeTakeFirst()
       if (!used.numDeletedRows) return false
       if (credential && name) {

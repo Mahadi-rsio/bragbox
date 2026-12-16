@@ -1,4 +1,5 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
+import { loadNodePlugin } from '../../apps/server/src/node-plugin-loader'
 import { afterEach, expect, test, vi } from 'vitest'
 
 afterEach(() => vi.unstubAllEnvs())
@@ -19,10 +20,10 @@ test('loads a signed server plugin and rejects altered or untrusted payloads', a
     module: 'export default { migrations: {}, register() {} }'
   }))
   const envelope = { format: 3 as const, payload: payload.toString('base64'), signature: sign(null, payload, keys.privateKey).toString('base64') }
-  expect((await loadServerPlugin(envelope)).payload.id).toBe('r2-test-signup')
-  await expect(loadServerPlugin({ ...envelope, payload: Buffer.concat([payload, Buffer.from(' ')]).toString('base64') }))
+  expect((await loadServerPlugin(envelope, loadNodePlugin)).payload.id).toBe('r2-test-signup')
+  await expect(loadServerPlugin({ ...envelope, payload: Buffer.concat([payload, Buffer.from(' ')]).toString('base64') }, loadNodePlugin))
     .rejects.toThrow('trusted publisher')
-  await expect(loadServerPlugin({ ...envelope, signature: sign(null, payload, otherPublisher.privateKey).toString('base64') }))
+  await expect(loadServerPlugin({ ...envelope, signature: sign(null, payload, otherPublisher.privateKey).toString('base64') }, loadNodePlugin))
     .rejects.toThrow('trusted publisher')
   const legacy = JSON.parse(payload.toString())
   const { module, ...manifest } = legacy
@@ -32,8 +33,8 @@ test('loads a signed server plugin and rejects altered or untrusted payloads', a
     format: 3 as const, payload: detached.toString('base64'), signature: sign(null, detached, keys.privateKey).toString('base64'),
     artifact: artifact.toString('base64')
   }
-  expect((await loadServerPlugin(release)).payload.id).toBe('r2-test-signup')
-  await expect(loadServerPlugin({ ...release, artifact: Buffer.from('export default null').toString('base64') })).rejects.toThrow('checksum mismatch')
-  await expect(loadServerPlugin({ ...release, artifact: undefined })).rejects.toThrow('checksum mismatch')
+  expect((await loadServerPlugin(release, loadNodePlugin)).payload.id).toBe('r2-test-signup')
+  await expect(loadServerPlugin({ ...release, artifact: Buffer.from('export default null').toString('base64') }, loadNodePlugin)).rejects.toThrow('checksum mismatch')
+  await expect(loadServerPlugin({ ...release, artifact: undefined }, loadNodePlugin)).rejects.toThrow('checksum mismatch')
 
 })
