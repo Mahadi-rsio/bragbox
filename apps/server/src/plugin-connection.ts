@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto'
+import { createCipheriv, createDecipheriv, randomBytes, scrypt } from 'node:crypto'
 import { sql } from 'kysely'
 import { z } from 'zod'
 import { postgresDatabase } from '../../../packages/database/src/postgres'
@@ -22,15 +22,21 @@ export const connectionInput = z.object({
 })
 
 export function connectionEncryption(secret: string) {
-  const key = scryptSync(secret, 'novacms-plugin-postgres-v1', 32)
+  function deriveKey() {
+    return new Promise<Buffer>((resolve, reject) => {
+      scrypt(secret, 'novacms-plugin-postgres-v1', 32, (error, key) => error ? reject(error) : resolve(key))
+    })
+  }
   return {
-    seal(url: string) {
+    async seal(url: string) {
+      const key = await deriveKey()
       const iv = randomBytes(12)
       const cipher = createCipheriv('aes-256-gcm', key, iv)
       const encrypted = Buffer.concat([cipher.update(url, 'utf8'), cipher.final()])
       return Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('base64url')
     },
-    open(value: string) {
+    async open(value: string) {
+      const key = await deriveKey()
       const data = Buffer.from(value, 'base64url')
       const decipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12))
       decipher.setAuthTag(data.subarray(12, 28))

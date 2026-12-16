@@ -11,13 +11,25 @@ import { bodyLimit } from 'hono/body-limit'
 import { renderToReadableStream } from 'react-dom/server'
 import { z, ZodError } from 'zod'
 import type { Database } from '../../../packages/database/src/index'
-import { postgresDatabase } from '../../../packages/database/src/postgres'
+import { postgresDatabase, PostgresChannelBindingUnavailable } from '../../../packages/database/src/postgres'
 import { connectionEncryption, connectionInput, testConnection } from './plugin-connection'
 import { visitorPluginIds, visitorStorage } from '../../../plugins/visitor-forms/server'
 import { contactStorage } from '../../../plugins/contact-form/server'
 import { loadServerPlugin, migrateServerPlugin, installedEnvelope } from './server-plugin'
 import { downloadPlugin, registryCatalog, registryConfigured } from './plugin-registry'
 import { coreReleaseId, remotePluginId, type RemotePackage, documentSchema, pluginCatalog } from '../../../packages/sdk/src/index'
+
+function postgresConnectionMessage(error: unknown) {
+  if (error instanceof PostgresChannelBindingUnavailable) return error.message
+  const code = error instanceof Error && 'code' in error ? error.code : undefined
+  if (code === '28P01' || code === '28000') return 'PostgreSQL rejected the username or password.'
+  if (code === '3D000') return 'The PostgreSQL database in this URL does not exist.'
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'The PostgreSQL hostname could not be resolved.'
+  if (code === 'ERR_TLS_CERT_ALTNAME_INVALID' || code === 'CERT_HAS_EXPIRED' ||
+      code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' || code === 'SELF_SIGNED_CERT_IN_CHAIN')
+    return 'PostgreSQL TLS verification failed. Check the hostname and the database certificate.'
+  return 'PostgreSQL connection failed. Check the URL, credentials, network, and TLS settings.'
+}
 
 type AppOptions = {
   db: Kysely<Database>
@@ -83,7 +95,7 @@ export function createApp({ db, type, secret, bootstrap, baseURL, media, d1, loa
   async function withStorage<S extends { close: () => Promise<void> }, T>(connect: (url: string) => S, action: (storage: S) => Promise<T>) {
     const connection = await storedConnection()
     if (!connection) throw new Error('Missing plugin database connection.')
-    const storage = connect(encryption.open(connection.credentials))
+    const storage = connect(await encryption.open(connection.credentials))
     try { return await action(storage) }
     finally { await storage.close() }
   }
@@ -256,7 +268,7 @@ export function createApp({ db, type, secret, bootstrap, baseURL, media, d1, loa
       try {
         const plugin = await loadServerPlugin(installedEnvelope.parse(JSON.parse(executable)), loadPlugin)
         if (plugin.payload.id !== id) return c.json({ error: 'Plugin identity mismatch.' }, 422)
-        const database = postgresDatabase<never>(encryption.open(connection.credentials))
+        const database = postgresDatabase<never>(await encryption.open(connection.credentials))
         try { await migrateServerPlugin(database, plugin) }
         finally { await database.destroy() }
       } catch {
@@ -288,21 +300,21 @@ export function createApp({ db, type, secret, bootstrap, baseURL, media, d1, loa
     const body = await c.req.json()
     const saved = await storedConnection()
     try {
-      const url = saved ? encryption.open(saved.credentials) : connectionInput.parse(body).url
+      const url = saved ? await encryption.open(saved.credentials) : connectionInput.parse(body).url
       await testConnection(url)
       return c.json({ connected: true })
     } catch (error) {
       if (error instanceof ZodError) throw error
-      return c.json({ error: 'PostgreSQL connection failed. Check the URL, credentials, network, and TLS settings.' }, 422)
+      return c.json({ error: postgresConnectionMessage(error) }, 422)
     }
   })
   app.put('/api/admin/plugin-connection', async c => {
     if (await storedConnection()) return c.json({ error: 'A PostgreSQL connection is already saved.' }, 409)
     const { url } = connectionInput.parse(await c.req.json())
     try { await testConnection(url) }
-    catch { return c.json({ error: 'PostgreSQL connection failed. Check the URL, credentials, network, and TLS settings.' }, 422) }
+    catch (error) { return c.json({ error: postgresConnectionMessage(error) }, 422) }
     try {
-      await db.insertInto('plugin_connection').values({ id: 'postgres', credentials: encryption.seal(url) }).execute()
+      await db.insertInto('plugin_connection').values({ id: 'postgres', credentials: await encryption.seal(url) }).execute()
     } catch (error) {
       if (!conflict(error)) throw error
       return c.json({ error: 'A PostgreSQL connection is already saved.' }, 409)
@@ -365,7 +377,7 @@ export function createApp({ db, type, secret, bootstrap, baseURL, media, d1, loa
       try {
         const plugin = await loadServerPlugin(installedEnvelope.parse(JSON.parse(row.executable)), loadPlugin)
         if (plugin.payload.id !== id) return c.notFound()
-        const database = postgresDatabase<never>(encryption.open(connection.credentials))
+        const database = postgresDatabase<never>(await encryption.open(connection.credentials))
         try {
           const publicRoutes = new Hono().basePath(`/api/extensions/${id}`)
           const adminRoutes = new Hono().basePath(`/api/admin/extensions/${id}`)

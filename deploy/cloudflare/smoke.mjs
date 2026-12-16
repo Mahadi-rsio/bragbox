@@ -36,6 +36,10 @@ try {
   await request('/api/install', 404, 'POST', installation)
   const signIn = await request('/api/auth/sign-in/email', 200, 'POST', credentials)
   cookie = signIn.headers.get('set-cookie').split(';')[0]
+  const incompatibleNeon = await request('/api/admin/plugin-connection/test', 422, 'POST', {
+    url: 'postgresql://example:example@neon.example.test/example?sslmode=require&channel_binding=require'
+  })
+  assert.match((await incompatibleNeon.json()).error, /sslmode=verify-full/)
   const entry = await (await request('/api/admin/apps', 201, 'POST', { title: 'Starter', slug: 'starter', template: 'blank' })).json()
   const draft = await (await request('/api/admin/apps/' + entry.id, 200)).json()
   const document = JSON.parse(draft.draft)
