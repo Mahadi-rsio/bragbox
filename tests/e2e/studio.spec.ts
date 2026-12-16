@@ -180,6 +180,10 @@ test('set up Studio, verify retired routes, and publish apps', async ({ page }) 
   const document = JSON.parse(draft.draft)
   document.shared = [
     { id: 'shared-header', type: 'Header', props: { brand: 'Mobile brand', tagline: 'Anywhere', navigation: 'show' } },
+    { id: 'shared-call-to-action', type: 'DesignCallToAction', props: {
+      title: 'Explore the project', description: 'Read the project notes.',
+      linkLabel: 'Project notes', linkUrl: 'https://example.com/notes'
+    } },
     { id: 'shared-footer', type: 'Footer', props: { brand: 'Mobile brand', note: 'See you soon', linkLabel: 'Contact', linkUrl: 'mailto:hello@example.test' } }
   ]
   const saved = await page.request.put(`/api/admin/apps/${id}`, { headers, data: { version: draft.version, document, publish: false } })
@@ -201,6 +205,7 @@ test('set up Studio, verify retired routes, and publish apps', async ({ page }) 
   await page.getByLabel('Active screen').selectOption('@shared')
   const canvas = page.frameLocator('.app-builder-canvas iframe')
   await expect(canvas.getByText('Anywhere', { exact: true })).toBeVisible()
+  await expect(canvas.locator('.design-block-cta')).toHaveCSS('background-color', 'rgb(32, 62, 51)')
   await canvas.getByText('Anywhere', { exact: true }).click()
   await page.getByText('Fields', { exact: true }).click()
   await page.getByRole('textbox', { name: 'Tagline' }).fill('Built on mobile')
@@ -212,6 +217,8 @@ test('set up Studio, verify retired routes, and publish apps', async ({ page }) 
   await expect(page.getByRole('button', { name: /Restore version / })).toBeVisible()
   await page.goto('/apps/mobile-studio/')
   await expect(page.locator('.app-header-block')).toContainText('Built on mobile')
+  await expect(page.locator('.design-block-cta')).toHaveCSS('background-color', 'rgb(32, 62, 51)')
+  await expect(page.getByRole('link', { name: 'Project notes' })).toHaveAttribute('href', 'https://example.com/notes')
   await expect(page.locator('.app-footer-block').getByRole('link', { name: 'Contact' })).toHaveAttribute('href', 'mailto:hello@example.test')
   await page.setViewportSize({ width: 1280, height: 800 })
   if (postgres) {

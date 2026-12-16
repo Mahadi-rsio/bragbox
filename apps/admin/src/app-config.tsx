@@ -4,6 +4,7 @@ import { availableBlocks, RenderBlock, type RemotePackage } from '../../../packa
 import type { AppNode, Application, Collection, RecordRow, Scalar } from '../../../packages/sdk/src/application'
 import { Badge, Button, Card, Dialog, Input } from './app-ui'
 import { MediaPicker } from './MediaPicker'
+import { designBlocks } from '../../../plugins/design-blocks/blocks'
 
 export type Runtime = {
   document: Application
@@ -237,6 +238,7 @@ function Tabs({ children: First, secondary: Second, firstLabel, secondLabel, edi
 
 export function appConfig(active: string[], packages: RemotePackage[], documents: AppNode[][] = []): Config {
   const components: Config['components'] = {
+    ...designBlocks,
     Heading: { fields: { text: text('Text') }, defaultProps: { text: 'Heading' }, render: props => <BoundText text={props.text} heading /> },
     Text: { fields: { text: text('Text or binding') }, defaultProps: { text: 'Text' }, render: props => <BoundText text={props.text} /> },
     Badge: { fields: { text: text('Label') }, defaultProps: { text: 'Status' }, render: ({ text }) => <Badge>{text}</Badge> },
@@ -302,5 +304,5 @@ export function appConfig(active: string[], packages: RemotePackage[], documents
     }
   }
   for (const nodes of documents) preserve(nodes)
-  return { components }
+  return { components, categories: { design: { title: 'Design blocks', components: Object.keys(designBlocks) } } }
 }
