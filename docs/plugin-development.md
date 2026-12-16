@@ -35,3 +35,14 @@ Add the step in the app's action configuration. The `inputs` map names the form 
 ### Configure the Marketplace Launch Waitlist
 
 The [Launch Waitlist example](../apps/marketplace/waitlist) is an external integration Worker with its own D1 table. In Studio, install **Launch Waitlist** and use **Copy signing secret**. In Cloudflare, set that value as `BRAGBOX_SIGNING_SECRET` on the `bragbox-launch-waitlist` Worker. Use the `join` action with an email field to add a subscriber and `count` to return the total. The new release exposes manager actions.
+
+
+## Publish a Docker backend plugin
+
+Run `node apps/marketplace/contact-form/build.mjs your-namespace` to build the Contact Form reference. It produces `dist/marketplace-contact-form/submission.json` with the signed-manifest inputs and two base64 artifacts. Format 3 declares SDK version 1, an HTML Puck block, an ESM backend, and the public form schema. The combined artifact limit is 512 KiB. The backend exports `onSubmit(values)` and returns the validated fields to store. In Docker Studio, it runs in the Node.js process under the same permissions as Studio.
+
+Submit with the publisher bearer token. The reviewer downloads both artifacts from the review endpoints, checks their digests, and approves with the returned `reviewDigest` as `sha256` and `"approveBackend": true`. Studio administrators separately approve executable code during installation. Select Studio SQLite or an already-connected PostgreSQL database for submissions. The selected location is retained across versions and reinstallations.
+
+Add Contact Form in Puck, then publish. Use **Open public form** on the published block to share the anonymous form URL. The rest of the app still uses app authentication. The installed plugin's **Open inbox** button shows submissions for the site. Disabling the release closes submissions, while uninstalling preserves records. Restart Studio with `BRAGBOX_DISABLE_BACKEND_PLUGINS=1` to recover from a misbehaving module.
+
+To run the reference workload against a 512 MiB Docker container, build the runtime image as `bragbox-standalone-check` and run `node deploy/docker/smoke.mjs` with Chromium installed for Playwright. The smoke test uses a local signed catalog and an isolated test volume. It measures peak cgroup memory and verifies persistence after restart. On a development host without delegated memory cgroups, set `BRAGBOX_ALLOW_UNENFORCED_MEMORY=1` to run the functional test and report Studio process RSS. That mode does not certify the 512 MiB limit.

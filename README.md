@@ -9,9 +9,9 @@ NovaCMS is a self-hosted visual application builder. Create and publish applicat
 3. Open `http://localhost:8080/admin`. Enter the bootstrap key, name the site, choose a theme, and create your administrator account.
 4. Sign in, open **Apps**, and create a **Blank** or **Task manager** app. Add blocks, edit their fields, and choose **Publish app**.
 
-The default installation uses SQLite in the `content` volume. For an existing PostgreSQL 17 or MySQL 8.4 server, provision an empty database and set `DATABASE_URL` to a `postgres://` or `mysql://` connection URL before starting. The database user must be able to create and alter tables. NovaCMS and Better Auth run their migrations on startup. Encode reserved characters in URL credentials and enable TLS for remote connections. For MySQL with a private CA, set `MYSQL_TLS_CA_FILE` to the trusted CA file on the server. When using Compose, mount that file into the CMS container and pass its container path through the environment.
+Docker Compose starts one Node/Hono service with a 512 MiB memory limit. The `content` volume holds SQLite, installed plugin artifacts, and media. For HTTPS, point an existing edge proxy at the published HTTP port and set `SITE_URL` to the public HTTPS origin. Keep the authentication secret stable and include that secret with backups of the persistent volume. Stop Studio or use a SQLite-aware backup to capture committed WAL transactions.
 
-For a public domain, set `SITE_URL=https://example.com`, `CADDY_SITE_ADDRESS=example.com`, `HTTP_PORT=80`, and `HTTPS_PORT=443`, then point DNS at your host. Caddy serves built assets and provisions HTTPS when the host and network meet its certificate requirements. Keep the authentication secret stable across restarts. Back up the database and keep a secure copy of the deployment configuration. You can remove the bootstrap key once setup finishes.
+The Marketplace catalog is available on Docker Studio. Install trusted executable releases only after reviewing the publisher and signing approval. Plugin JavaScript shares the Studio process’s permissions. Set `BRAGBOX_DISABLE_BACKEND_PLUGINS=1` and restart Studio for recovery. The existing Database settings are available for PostgreSQL app collections and optional plugin submission storage.
 
 ## Run on Fly.io
 

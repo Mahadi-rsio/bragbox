@@ -1,3 +1,4 @@
+import { appRequest } from './app-request'
 import { useEffect, useRef, useState } from 'react'
 
 const canvases = new WeakSet<Document>()
@@ -23,12 +24,14 @@ function sendRender(frame: HTMLIFrameElement, block: string, values: Record<stri
   frame.dispatchEvent(new CustomEvent(renderEvent, { detail: message, bubbles: true }))
 }
 
-export function MarketplaceBlock({ src, title, block, values, editing }: {
-  src: string; title: string; block: string; values: Record<string, string>; editing: boolean
+export function MarketplaceBlock({ src, title, block, values, editing, form }: {
+  src: string; title: string; block: string; values: Record<string, string>; editing: boolean; form?: string
 }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const [height, setHeight] = useState(180)
   const [ready, setReady] = useState(false)
+  const token = useRef<string | undefined>(undefined)
+  const submitting = useRef(false)
   function update() {
     if (frame.current) sendRender(frame.current, block, values)
   }
@@ -36,17 +39,32 @@ export function MarketplaceBlock({ src, title, block, values, editing }: {
   useEffect(() => {
     const win = frame.current?.ownerDocument.defaultView
     function receive(event: MessageEvent) {
-      if (event.source !== frame.current?.contentWindow || event.origin !== 'null' ||
-        event.data?.type !== 'bragbox:resize' || !Number.isFinite(event.data.height)) return
-      setHeight(Math.min(2000, Math.max(48, Math.ceil(event.data.height))))
-      setReady(true)
+      if (event.source !== frame.current?.contentWindow || event.origin !== 'null') return
+      if (event.data?.type === 'bragbox:resize' && Number.isFinite(event.data.height)) {
+        setHeight(Math.min(2000, Math.max(48, Math.ceil(event.data.height))))
+        setReady(true)
+      } else if (event.data?.type === 'bragbox:submit' && form && !editing && !submitting.current) {
+        submitting.current = true
+        const sender = frame.current?.contentWindow
+        void (async () => {
+          try {
+            token.current ??= (await appRequest<{ token: string }>(form)).token
+            await appRequest(form, 'POST', { token: token.current, values: event.data.values })
+            token.current = undefined
+            sender?.postMessage({ type: 'bragbox:submission-result', ok: true }, '*')
+          } catch (error) {
+            if ((error as { status?: number }).status === 403) token.current = undefined
+            sender?.postMessage({ type: 'bragbox:submission-result', ok: false, error: (error as Error).message }, '*')
+          } finally { submitting.current = false }
+        })()
+      }
     }
     win?.addEventListener('message', receive)
     return () => win?.removeEventListener('message', receive)
-  }, [])
+  }, [editing, form])
   return <div>
     {!ready && <p role="status">{title}</p>}
-    <iframe ref={frame} src={new URL(src, window.location.origin).href} title={title} sandbox="allow-scripts" referrerPolicy="no-referrer"
+    <iframe ref={frame} src={new URL(src, window.location.origin).href} title={title} sandbox={form ? "allow-scripts allow-forms" : "allow-scripts"} referrerPolicy="no-referrer"
       onLoad={update} tabIndex={editing ? -1 : undefined}
       style={{ display: 'block', width: '100%', height, border: 0, pointerEvents: editing ? 'none' : undefined }} />
   </div>

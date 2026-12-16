@@ -4,35 +4,22 @@ services:
       context: .
       dockerfile: deploy/docker/Dockerfile
       target: runtime
+    ports:
+      - "${HTTP_PORT:-8080}:3000"
+    mem_limit: 512m
     environment:
       SITE_URL: ${SITE_URL:-http://localhost:8080}
-      DATABASE_URL: ${DATABASE_URL:-}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env}
       BOOTSTRAP_SECRET: ${BOOTSTRAP_SECRET:-}
+      MARKETPLACE_URL: ${MARKETPLACE_URL:-https://bragbox-marketplace.rsioex.workers.dev}
+      MARKETPLACE_PUBLIC_KEY: ${MARKETPLACE_PUBLIC_KEY:-MCowBQYDK2VwAyEAQoiU79f3z6sEfECpjdyt/FyYXb/xLQENcN7OXadQn34=}
+      BRAGBOX_DISABLE_BACKEND_PLUGINS: ${BRAGBOX_DISABLE_BACKEND_PLUGINS:-0}
     volumes:
       - content:/app/data
     healthcheck:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
-      interval: 10s
+      interval: 15s
       timeout: 3s
       retries: 6
-  caddy:
-    build:
-      context: .
-      dockerfile: deploy/docker/Dockerfile
-      target: proxy
-    depends_on:
-      cms:
-        condition: service_healthy
-    environment:
-      CADDY_SITE_ADDRESS: ${CADDY_SITE_ADDRESS:-:80}
-    ports:
-      - "${HTTP_PORT:-8080}:80"
-      - "${HTTPS_PORT:-8443}:443"
-    volumes:
-      - caddy_data:/data
-      - caddy_config:/config
 volumes:
   content:
-  caddy_data:
-  caddy_config:

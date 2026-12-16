@@ -1,0 +1,8 @@
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #172b24; }
+form { padding: clamp(1rem, 3vw, 2rem); border: 1px solid #d4dfd7; border-radius: 12px; background: #f6f9f6; display: grid; gap: 12px; }
+h2, p { margin: 0; }
+label { display: grid; gap: 5px; }
+input, textarea, button { font: inherit; padding: .55rem .7rem; border-radius: 6px; border: 1px solid #9cae9f; }
+textarea { resize: vertical; }
+button { justify-self: start; background: #214c3a; color: white; cursor: pointer; }

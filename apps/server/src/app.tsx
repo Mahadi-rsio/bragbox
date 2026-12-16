@@ -1,3 +1,6 @@
+import { blockPack } from '../../../packages/sdk/src/marketplace'
+import type { AppNode } from '../../../packages/sdk/src/application'
+import type { MarketplaceStorage } from './marketplace-storage'
 import { studioMarketplace, type MarketplaceService } from './marketplace'
 import { applications } from './applications'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
@@ -39,9 +42,10 @@ type AppOptions = {
   marketplaceService?: MarketplaceService
   marketplaceOrigin?: string
   marketplaceKey?: string
+  marketplaceStorage?: MarketplaceStorage
 }
 
-export function createApp({ db, type, secret, bootstrap, baseURL, media, d1, marketplaceOrigin, marketplaceKey, marketplaceService }: AppOptions) {
+export function createApp({ db, type, secret, bootstrap, baseURL, media, d1, marketplaceOrigin, marketplaceKey, marketplaceService, marketplaceStorage }: AppOptions) {
   const auth = betterAuth({
     database: { db, type }, secret, baseURL: baseURL.origin, telemetry: { enabled: false },
     emailAndPassword: { enabled: true }
@@ -139,8 +143,26 @@ export function createApp({ db, type, secret, bootstrap, baseURL, media, d1, mar
     if (!site || !session || site.owner !== session.user.id) return c.json({ error: 'Sign in as the site administrator.' }, 401)
     await next()
   })
-  const marketplace = studioMarketplace(d1, marketplaceOrigin, marketplaceKey, secret, baseURL.origin, marketplaceService)
-  const marketplaceBlocks = async () => (await marketplace.installed(true)).filter(release => release.format === 1)
+  const marketplace = studioMarketplace(d1, marketplaceOrigin, marketplaceKey, secret, baseURL.origin,
+    marketplaceService, marketplaceStorage, async (slug, id) => {
+      const app = await db.selectFrom('application').select(['id', 'live']).where('slug', '=', slug).executeTakeFirst()
+      if (!app?.live) return undefined
+      const document = JSON.parse(app.live) as { shared: AppNode[]; screens: { nodes: AppNode[] }[] }
+      const nodes = [...document.shared, ...document.screens.flatMap(screen => screen.nodes)]
+      for (let index = 0; index < nodes.length; index++) {
+        const node = nodes[index]
+        if (node.id === id) return {
+          app: app.id, type: node.type,
+          title: typeof node.props.title === 'string' ? node.props.title : undefined,
+          description: typeof node.props.description === 'string' ? node.props.description : undefined
+        }
+        if (node.slots) nodes.push(...node.slots.children, ...(node.slots.secondary ?? []))
+      }
+    })
+  const marketplaceBlocks = async () => (await marketplace.installed(true)).flatMap(release => {
+    const pack = blockPack(release)
+    return pack ? [pack] : []
+  })
   app.route('/', marketplace.routes)
   app.route('/', media)
   app.route('/', applications({

@@ -42,7 +42,7 @@ test('publishes a reviewed block, installs verified bytes into D1, and renders t
     const fetchStub = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => marketplace.request(input instanceof Request ? input.url : String(input), {}, env))
     const host = studioMarketplace(studio, 'https://market.example', keys.publicKey.export({ format: 'der', type: 'spki' }).toString('base64'), 'studio-secret', 'https://studio.example')
     const list = async () => (await host.routes.request('/api/admin/marketplace')).json()
-    expect(await list()).toEqual({ releases: [{ ...manifest, installed: false, active: false }], online: true })
+    expect(await list()).toEqual({ releases: [{ ...manifest, installed: false, active: false }], online: true, backendEnabled: false })
     const change = (action: string) => host.routes.request(`/api/admin/marketplace/${release}`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action })
     })
@@ -53,7 +53,7 @@ test('publishes a reviewed block, installs verified bytes into D1, and renders t
     await env.PACKAGES.put(object, html)
     expect((await change('install')).status).toBe(200)
     fetchStub.mockRejectedValue(new Error('offline'))
-    expect(await list()).toEqual({ releases: [{ ...manifest, installed: true, active: true }], online: false })
+    expect(await list()).toEqual({ releases: [{ ...manifest, installed: true, active: true }], online: false, backendEnabled: false })
     const boundHost = studioMarketplace(studio, 'https://market.example',
       keys.publicKey.export({ format: 'der', type: 'spki' }).toString('base64'), 'studio-secret', 'https://studio.example',
       { fetch: async request => marketplace.request(request.url, {}, env) })
@@ -110,6 +110,28 @@ test('publishes a reviewed block, installs verified bytes into D1, and renders t
     })).status).toBe(200)
     expect(await host.dispatch(integrationPath, 'send', { message: 'Hello' })).toEqual({ delivered: true })
     await expect(host.dispatch(integrationPath, 'send', { message: 'Hello', private: 'not declared' })).rejects.toThrow()
+
+    const handler = 'export const onSubmit = input => input'
+    const executable = { ...manifest, format: 3, sdkVersion: 1, package: 'contact', backendSha256: digest(handler),
+      form: { id: 'contact', fields: { email: { type: 'email', label: 'Email', required: true, maxLength: 254 } } }
+    }
+    const executablePath = 'example/contact/1.0.0'
+    const submitted = await marketplace.request('/api/submissions', post('publisher-token', {
+      manifest: executable, bundle: submission.bundle, backend: Buffer.from(handler).toString('base64')
+    }), env)
+    expect(submitted.status).toBe(201)
+    const review = await submitted.json() as { reviewDigest: string }
+    expect((await marketplace.request(`/api/releases/${executablePath}/backend`, {}, env)).status).toBe(404)
+    expect((await marketplace.request(`/api/review/${executablePath}/approve`,
+      post('review-token', { sha256: review.reviewDigest }), env)).status).toBe(409)
+    expect((await marketplace.request(`/api/review/${executablePath}/approve`,
+      post('review-token', { sha256: review.reviewDigest, approveBackend: true }), env)).status).toBe(200)
+    const artifact = await marketplace.request(`/api/releases/${executablePath}/backend`, {}, env)
+    expect(await artifact.text()).toBe(handler)
+    expect((await host.routes.request(`/api/admin/marketplace/${executablePath}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'install', approveBackend: true })
+    })).status).toBe(409)
+
   } finally {
     vi.restoreAllMocks()
     await runtime.dispose()

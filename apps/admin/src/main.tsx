@@ -60,9 +60,11 @@ function EntryGate({ setup, done }: { setup: boolean; done: () => void }) {
 type PluginAction = 'install' | 'enable' | 'disable' | 'uninstall'
 
 function PluginStore({ refresh }: { refresh: () => Promise<void> }) {
-  const [catalog, setCatalog] = useState<{ releases: MarketplaceListing[]; online: boolean; skipped?: number }>()
+  const [catalog, setCatalog] = useState<{ releases: MarketplaceListing[]; online: boolean; backendEnabled?: boolean; skipped?: number }>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [locations, setLocations] = useState<Record<string, 'sqlite' | 'postgres'>>({})
+  const [inbox, setInbox] = useState<{ name: string; rows: { id: string; values: Record<string, string>; receivedAt: string }[] }>()
   async function load() {
     const response = await fetch('/api/admin/marketplace')
     if (response.status === 404) throw new Error('Marketplace is not configured on this Studio.')
@@ -72,10 +74,12 @@ function PluginStore({ refresh }: { refresh: () => Promise<void> }) {
   useEffect(() => { void load().catch(error => setError(error.message)) }, [])
   async function apply(release: MarketplaceListing, action: PluginAction) {
     if ((action === 'disable' || action === 'uninstall') && !confirm('Hide this release’s blocks? Saved block values will be kept.')) return
+    const approveBackend = release.format === 3 && (action === 'enable' || action === 'install')
+    if (approveBackend && !confirm('This publisher’s JavaScript runs with Studio process privileges. Trust this release?')) return
     setError('')
     setBusy(true)
     try {
-      await api(`admin/marketplace/${releasePath(release)}`, 'PUT', { action })
+      await api(`admin/marketplace/${releasePath(release)}`, 'PUT', { action, approveBackend, storage: locations[releasePath(release)] ?? 'sqlite' })
       await Promise.all([load(), refresh()])
     } catch (error) {
       setError((error as Error).message)
@@ -92,9 +96,22 @@ function PluginStore({ refresh }: { refresh: () => Promise<void> }) {
     <div className="plugin-grid">{catalog?.releases.map(release => <article className="card extension-card" key={releasePath(release)}
       style={new URLSearchParams(location.search).get('extension') === releasePath(release) ? { outline: '2px solid var(--ink)' } : undefined}>
       <h3>{release.name}</h3><p>{release.description}</p>
-      <small>{release.publisher} · {release.version} · {release.format === 1 ? release.blocks.map(block => block.label).join(', ') : Object.keys(release.actions).join(', ')}</small>
+      <small>{release.publisher} · {release.version} · {release.format === 2 ? Object.keys(release.actions).join(', ') : release.blocks.map(block => block.label).join(', ')}</small>
       {release.format === 2 && <p>Endpoint <code>{release.endpoint}</code></p>}
+      {release.format === 3 && !release.installed && catalog?.backendEnabled &&
+        <label>Submission storage<select value={locations[releasePath(release)] ?? 'sqlite'} onChange={event => {
+          const value = event.target.value === 'postgres' ? 'postgres' : 'sqlite'
+          setLocations(previous => ({ ...previous, [releasePath(release)]: value }))
+        }}><option value="sqlite">Studio SQLite</option><option value="postgres">Connected PostgreSQL</option></select></label>}
+      {release.format === 3 && !catalog?.backendEnabled && <p>Requires a Docker Studio with backend plugins enabled.</p>}
       <div className="actions">
+        {release.format === 3 && release.installed && <button disabled={busy} onClick={async () => {
+          try {
+            const rows = await api<{ id: string; values: Record<string, string>; receivedAt: string }[]>(
+              `admin/marketplace/${releasePath(release)}/inbox`)
+            setInbox({ name: release.name, rows })
+          } catch (error) { setError((error as Error).message) }
+        }}>Open inbox</button>}
         {release.format === 2 && release.installed && <button disabled={busy} onClick={async () => {
           try {
             const { secret } = await api<{ secret: string }>(`admin/marketplace/${releasePath(release)}/signing-secret`)
@@ -104,9 +121,17 @@ function PluginStore({ refresh }: { refresh: () => Promise<void> }) {
         {release.installed ? <>
           <button disabled={busy} onClick={() => void apply(release, release.active ? 'disable' : 'enable')}>{release.active ? 'Disable' : 'Enable'}</button>
           <button disabled={busy} onClick={() => void apply(release, 'uninstall')}>Uninstall</button>
-        </> : <button className="primary" disabled={busy} onClick={() => void apply(release, 'install')}>Install</button>}
+        </> : <button className="primary" disabled={busy || (release.format === 3 && !catalog?.backendEnabled)} onClick={() => void apply(release, 'install')}>Install</button>}
       </div>
     </article>)}</div>
+    {inbox && <section className="card extension-card" aria-label="Plugin inbox">
+      <h3>{inbox.name} inbox</h3><button onClick={() => setInbox(undefined)}>Close inbox</button>
+      {!inbox.rows.length && <p>No submissions yet.</p>}
+      {inbox.rows.map(entry => <article key={entry.id}>
+        <time dateTime={entry.receivedAt}>{new Date(entry.receivedAt).toLocaleString()}</time>
+        <dl>{Object.entries(entry.values).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
+      </article>)}
+    </section>}
   </section>
 }
 

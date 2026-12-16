@@ -42,10 +42,41 @@ const integrationRelease = releaseIdentity.extend({
   actions: z.record(packageName, z.object({ input: actionFields, output: actionFields }))
     .refine(actions => Object.keys(actions).length > 0 && Object.keys(actions).length <= 20)
 })
-export const marketplaceRelease = z.union([blockRelease, integrationRelease])
+const submissionField = z.object({
+  label: z.string().min(1).max(80),
+  type: z.enum(['text', 'email', 'textarea']),
+  maxLength: z.number().int().min(1).max(4000),
+  required: z.boolean()
+})
+export const backendRelease = releaseIdentity.extend({
+  format: z.literal(3),
+  sdkVersion: z.literal(1),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  backendSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  blocks: z.array(z.object({
+    id: packageName,
+    label: z.string().min(1).max(80),
+    fields: z.partialRecord(z.enum(['title', 'description']), field)
+  })).length(1),
+  form: z.object({
+    id: packageName,
+    fields: z.record(packageName, submissionField).refine(fields => {
+      const keys = Object.keys(fields)
+      return keys.length >= 1 && keys.length <= 12 && !keys.includes('constructor')
+    })
+  })
+})
+export type BackendRelease = z.infer<typeof backendRelease>
+export const marketplaceRelease = z.union([blockRelease, integrationRelease, backendRelease])
+export function blockPack(release: MarketplaceRelease): BlockRelease | undefined {
+  if (release.format === 2) return undefined
+  const { publisher, package: name, version, description, blocks, sha256 } = release
+  return { publisher, package: name, name: release.name, version, description, blocks, sha256, format: 1,
+    ...(release.format === 3 && { publicForm: true }) }
+}
 export type MarketplaceRelease = z.infer<typeof marketplaceRelease>
 export const signedBlockRelease = z.object({ payload: z.base64().max(180_000), signature: z.base64().length(88) })
-export type BlockRelease = z.infer<typeof blockRelease>
+export type BlockRelease = z.infer<typeof blockRelease> & { publicForm?: boolean }
 export type MarketplaceListing = MarketplaceRelease & { installed: boolean; active: boolean }
 export const releasePath = (release: Pick<BlockRelease, 'publisher' | 'package' | 'version'>) =>
   `${release.publisher}/${release.package}/${release.version}`

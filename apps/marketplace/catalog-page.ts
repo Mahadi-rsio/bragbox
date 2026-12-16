@@ -18,10 +18,10 @@ main{padding-block:1.25rem 3rem}.hero{border-radius:1.25rem;background:#e7efd9;p
 <main class="wrap"><section class="hero"><h1>Blocks and plugins</h1><p>Find layouts for your app and integrations you can install in Bragbox Studio.</p></section>
 <nav class="filters" aria-label="Extension types">${categories.map(([value, label]) => `<a class="filter" href="${value ? '?type=' + value : '/'}"${value === filter ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav>
 <div class="grid">${shown.map(item => {
-  const contents = item.format === 1 ? item.blocks.map(block => block.label) : Object.keys(item.actions)
+  const contents = item.format === 2 ? Object.keys(item.actions) : item.blocks.map(block => block.label)
   const link = new URL(studio)
   link.searchParams.set('extension', releasePath(item))
-  return `<article class="card"><small class="meta">${item.format === 1 ? 'UI block pack' : 'Integration'} · ${escape(item.publisher)} · v${escape(item.version)}</small>
+  return `<article class="card"><small class="meta">${item.format === 1 ? 'UI block pack' : item.format === 2 ? 'Integration' : 'Docker plugin'} · ${escape(item.publisher)} · v${escape(item.version)}</small>
 <h2>${escape(item.name)}</h2><p>${escape(item.description)}</p>
 <ul class="contents">${contents.map(label => `<li>${escape(label)}</li>`).join('')}</ul><a class="install" href="${escape(link.href)}">View in Studio <span aria-hidden="true"> ↗</span></a></article>`
 }).join('') || '<p>No extensions in this category yet.</p>'}</div></main></body></html>`

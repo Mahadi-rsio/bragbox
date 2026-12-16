@@ -247,6 +247,15 @@ function Tabs({ children: First, secondary: Second, firstLabel, secondLabel, edi
   </Card>
 }
 
+function InstalledFormBlock({ slugId, ...props }: Parameters<typeof MarketplaceBlock>[0] & { slugId: string }) {
+  const runtime = useContext(RuntimeContext)
+  const url = runtime && `/${encodeURIComponent(runtime.slug)}/${encodeURIComponent(slugId)}`
+  return <>
+    <MarketplaceBlock {...props} form={url && !runtime.readOnly ? '/public/forms' + url : undefined} />
+    {url && <a href={'/forms' + url}>Open public form</a>}
+  </>
+}
+
 export function appConfig(documents: AppNode[][] = [], marketplace: BlockRelease[] = []): Config {
   const components: Config['components'] = {
     Heading: { fields: { text: text('Text') }, defaultProps: { text: 'Heading' }, render: props => <BoundText text={props.text} heading /> },
@@ -304,9 +313,16 @@ export function appConfig(documents: AppNode[][] = [], marketplace: BlockRelease
                 {!readOnly && <MediaPicker select={onChange} />}</>
           } : { label: field.label, type: field.type === 'textarea' ? 'textarea' : 'text' }])),
         defaultProps: Object.fromEntries(Object.entries(block.fields).map(([key, field]) => [key, field.default ?? ''])),
-        render: props => <MarketplaceBlock title={block.label} block={block.id} src={`/marketplace-frame/${path}`}
-          editing={Boolean(props.puck?.isEditing ?? props.editMode)} values={Object.fromEntries(Object.keys(block.fields)
-            .map(key => [key, String(props[key] ?? '')]))} />
+        render: props => {
+          const common = {
+            title: block.label, block: block.id, src: `/marketplace-frame/${path}`,
+            editing: Boolean(props.puck?.isEditing ?? props.editMode), values: Object.fromEntries(Object.keys(block.fields)
+              .map(key => [key, String(props[key] ?? '')]))
+          }
+          return release.publicForm
+            ? <InstalledFormBlock {...common} slugId={fromPuckKey(props.id)} />
+            : <MarketplaceBlock {...common} />
+        }
       }
       if (path === 'bragbox/essential-blocks/1.0.0') {
         const name = block.id.startsWith('core-') ? block.id.replace('core-', 'core/') : {

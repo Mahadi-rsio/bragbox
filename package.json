@@ -13,7 +13,8 @@
     "test:e2e": "playwright test",
     "db:check": "tsx packages/database/src/check.ts",
     "build:workers": "pnpm build && node deploy/cloudflare/build.mjs",
-    "test:workers": "pnpm build:workers && node deploy/cloudflare/smoke.mjs"
+    "test:workers": "pnpm build:workers && node deploy/cloudflare/smoke.mjs",
+    "build:node": "esbuild apps/server/src/index.tsx --bundle --platform=node --format=esm --packages=external --jsx=automatic --outfile=dist/server.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "6.3.1",
