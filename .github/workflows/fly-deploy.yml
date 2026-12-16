@@ -13,10 +13,23 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    env:
+      FLY_APP: ${{ vars.FLY_APP_NAME || 'bragbox' }}
     steps:
       - uses: actions/checkout@v5
+      - name: Build Docker image
+        run: |
+          image="registry.fly.io/${FLY_APP}:${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          docker build --file deploy/docker/Dockerfile --target fly --tag "$image" .
+          echo "FLY_IMAGE=$image" >> "$GITHUB_ENV"
       - uses: superfly/flyctl-actions/setup-flyctl@bbcd1a56a152a17ba6a0f72011ea586b7364cbaa
-      - run: flyctl deploy --remote-only --ha=false --app "$FLY_APP"
+      - name: Push Docker image to Fly registry
+        run: |
+          flyctl auth docker
+          docker push "$FLY_IMAGE"
         env:
-          FLY_APP: ${{ vars.FLY_APP_NAME || 'bragbox' }}
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      - name: Deploy the published image
+        run: flyctl deploy --image "$FLY_IMAGE" --ha=false --app "$FLY_APP"
+        env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
