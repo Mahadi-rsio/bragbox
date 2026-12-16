@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { ArrowUpRight, PanelsTopLeft } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, Braces, History, PanelsTopLeft, Users } from 'lucide-react'
 import { Puck, Render, type Data } from '@puckeditor/core'
 import '@puckeditor/core/puck.css'
 import { applicationSchema, type Application } from '../../../packages/sdk/src/application'
@@ -27,8 +27,19 @@ function JsonPanel({ title, value, apply }: { title: string; value: unknown; app
   </Card>
 }
 
+const editorViews = [
+  { name: 'Design', icon: PanelsTopLeft },
+  { name: 'Logic', icon: Braces },
+  { name: 'Members', icon: Users },
+  { name: 'Releases', icon: History }
+] as const
+const logicViews = ['Data', 'State', 'Actions', 'Advanced JSON'] as const
+
 function AppEditor({ entry, activePlugins, remotePackages, close }: Props & { entry: AppDraft; close: () => void }) {
   const [document, setDocument] = useState(() => applicationSchema.parse(JSON.parse(entry.draft)))
+  const [view, setView] = useState<(typeof editorViews)[number]['name']>('Design')
+  const [logicView, setLogicView] = useState<(typeof logicViews)[number]>('Data')
+  const [addingScreen, setAddingScreen] = useState(false)
   const [screenPath, setScreenPath] = useState('/')
   const [preview, setPreview] = useState(false)
   const [releases, setReleases] = useState<{ version: number }[]>([])
@@ -100,6 +111,7 @@ function AppEditor({ entry, activePlugins, remotePackages, close }: Props & { en
     setDocument(result.data)
     setScreenPath(path)
     form.reset()
+    setAddingScreen(false)
   }
   async function inviteMember(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -129,68 +141,78 @@ function AppEditor({ entry, activePlugins, remotePackages, close }: Props & { en
 
   const previewConfig = useMemo(() => appConfig(activePlugins, remotePackages, [document.shared, nodes]), [preview, screenPath, activePlugins, remotePackages])
   return <section className="app-building app-editor">
-    <header className="app-editor-top">
-      <div className="app-editor-identity">
-      <Button variant="outline" onClick={() => { if (!dirty || confirm('Leave with unsaved changes?')) close() }}>Back to Apps</Button>
-      <h2>{entry.title}</h2>
-      </div>
-      <div className="app-editor-actions">
-      <Button variant="outline" onClick={() => { setPreview(!preview); setPuckKey(key => key + 1) }}>{preview ? 'Edit' : 'Preview'}</Button>
-      <Button variant="outline" disabled={busy || !dirty || conflict.current} onClick={() => void save(false, document)}>Save draft</Button>
+    <header className="app-editor-command">
+      <Button variant="outline" aria-label="Back to Apps" title="Back to Apps" onClick={() => {
+        if (!dirty || confirm('Leave with unsaved changes?')) close()
+      }}><ArrowLeft size={18} aria-hidden="true" /></Button>
+      <div className="app-editor-title"><h1>{entry.title}</h1><p role="status">{status || (dirty ? 'Unsaved edits' : 'Draft ready')}</p></div>
       <Button disabled={busy || conflict.current} onClick={() => void save(true, document)}>Publish app</Button>
-      {published && <Button asChild variant="outline"><a href={`/apps/${entry.slug}/`} target="_blank" rel="noreferrer">Open live app</a></Button>}
-      {conflict.current && <Button variant="outline" onClick={close}>Reload from Apps</Button>}
-      </div>
-      <p role="status">{status || (dirty ? 'Unsaved edits' : 'Draft ready')}</p>
     </header>
-    <div className="flex flex-wrap gap-2">
-      <label>Active screen<select value={screenPath} onChange={e => setScreenPath(e.target.value)}>
-        {document.screens.map(screen => <option key={screen.path} value={screen.path}>{screen.title}</option>)}
-        <option value="@shared">Shared layout</option>
-      </select></label>
-      <details className="app-new-screen"><summary>New screen</summary><form className="flex flex-wrap items-end gap-2" onSubmit={appendScreen}>
+    <nav className="app-editor-navigation" aria-label="App editor">
+      {editorViews.map(({ name, icon: Icon }) => <button key={name} type="button" aria-pressed={view === name} onClick={() => {
+        if (view === name) return
+        setView(name)
+        window.scrollTo(0, 0)
+      }}><Icon size={17} aria-hidden="true" />{name}</button>)}
+    </nav>
+    {(dirty || conflict.current) && <div className="app-save-tools">
+      {conflict.current ? <Button variant="outline" onClick={close}>Reload from Apps</Button>
+        : <Button variant="outline" disabled={busy} onClick={() => void save(false, document)}>Save draft</Button>}
+    </div>}
+    <section aria-label="Design" hidden={view !== 'Design'}>
+      <div className="app-design-tools">
+        <label>Active screen<select value={screenPath} onChange={e => setScreenPath(e.target.value)}>
+          {document.screens.map(screen => <option key={screen.path} value={screen.path}>{screen.title}</option>)}
+          <option value="@shared">Shared layout</option>
+        </select></label>
+        <Button variant="outline" aria-expanded={addingScreen} aria-controls="app-add-screen"
+          onClick={() => setAddingScreen(open => !open)}>New screen</Button>
+        <Button variant="outline" onClick={() => { setPreview(!preview); setPuckKey(key => key + 1) }}>{preview ? 'Edit' : 'Preview'}</Button>
+      </div>
+      <form id="app-add-screen" className="app-add-screen" hidden={!addingScreen} onSubmit={appendScreen}>
         <label>New screen title<Input name="title" required maxLength={120} /></label>
         <label>Path<Input name="path" placeholder="/reports" required maxLength={160} /></label>
         <Button variant="outline">Add screen</Button>
-      </form></details>
-    </div>
+      </form>
     <div className="app-builder-canvas">{preview ? <RuntimeContext.Provider value={{
       document, slug: entry.slug, readOnly: true, role: 'manager', recordId: '', members: [], user: { id: '', name: 'Preview' },
       state: Object.fromEntries(document.state.map(item => [item.key, item.initial])), set() {}, revision: 0,
       query: async () => ({ rows: [], more: false }), row: async () => ({ id: '', version: 1, values: {} }), action: async () => {}
     }}><div inert><Render config={previewConfig} data={toPuck(screenPath === '@shared' ? nodes : appScreenNodes(document.shared, nodes))} /></div></RuntimeContext.Provider>
-      : <Puck height="clamp(390px, 72dvh, 880px)" key={`${screenPath}-${puckKey}`} config={config} data={initial} onChange={change} onPublish={data => {
-        const next = fromPuck(data)
-        const snapshot = screenPath === '@shared' ? { ...document, shared: next }
-          : { ...document, screens: document.screens.map(screen => screen.path === screenPath ? { ...screen, nodes: next } : screen) }
-        setDocument(snapshot)
-        void save(true, snapshot)
-      }} />}</div>
-    <div className="app-editor-panels">
-      <StatePanel state={document.state} apply={state => apply('state', state)} />
-      <DataPanel document={document} apply={value => {
+      : <Puck height="clamp(330px, calc(100dvh - 185px), 900px)" key={`${screenPath}-${puckKey}`}
+        config={config} data={initial} onChange={change} overrides={{ headerActions: () => <></> }} />}</div>
+    </section>
+    <section aria-label="Logic" hidden={view !== 'Logic'}>
+      <nav className="app-logic-navigation" aria-label="Logic tools">
+        {logicViews.map(name => <button key={name} type="button" aria-pressed={logicView === name} onClick={() => setLogicView(name)}>{name}</button>)}
+      </nav>
+      <div hidden={logicView !== 'Data'}><DataPanel document={document} apply={value => {
         const result = applicationSchema.safeParse(value)
         if (result.success) setDocument(result.data)
         else setStatus(result.error.issues[0].message)
-      }} />
-      <ActionsPanel document={document} apply={actions => apply('actions', actions)} />
-    </div>
-    <details><summary>Advanced JSON</summary><div className="app-editor-panels">
-      <JsonPanel title="State" value={document.state} apply={value => apply('state', value)} />
-      <JsonPanel title="Collections" value={document.collections} apply={value => apply('collections', value)} />
-      <JsonPanel title="Queries" value={document.queries} apply={value => apply('queries', value)} />
-      <JsonPanel title="Actions" value={document.actions} apply={value => apply('actions', value)} />
-    </div></details>
-    <div className="app-editor-panels">
+      }} /></div>
+      <div hidden={logicView !== 'State'}><StatePanel state={document.state} apply={state => apply('state', state)} /></div>
+      <div hidden={logicView !== 'Actions'}><ActionsPanel document={document} apply={actions => apply('actions', actions)} /></div>
+      <div hidden={logicView !== 'Advanced JSON'}><div className="app-editor-panels">
+        <JsonPanel title="State" value={document.state} apply={value => apply('state', value)} />
+        <JsonPanel title="Collections" value={document.collections} apply={value => apply('collections', value)} />
+        <JsonPanel title="Queries" value={document.queries} apply={value => apply('queries', value)} />
+        <JsonPanel title="Actions" value={document.actions} apply={value => apply('actions', value)} />
+      </div></div>
+    </section>
+    <section aria-label="Members" hidden={view !== 'Members'}>
       <Card><h3>Membership</h3><form onSubmit={inviteMember}>
         <label>Invite email<Input name="email" type="email" required /></label>
         <label>Role<select name="role"><option value="member">Member</option><option value="manager">Manager</option></select></label>
         <Button>Create invite link</Button>
       </form>{invite && <label>Invitation link<Input readOnly value={invite} /></label>}</Card>
-      <Card><h3>Published versions</h3>{releases.length ? releases.map(release =>
+    </section>
+    <section aria-label="Releases" hidden={view !== 'Releases'}>
+      <Card><h3>Published versions</h3>
+        {published && <Button asChild variant="outline"><a href={`/apps/${entry.slug}/`} target="_blank" rel="noreferrer">Open live app <ArrowUpRight size={16} /></a></Button>}{releases.length ? releases.map(release =>
         <Button key={release.version} variant="outline" disabled={busy} onClick={() => void restore(release.version)}>Restore version {release.version}</Button>
       ) : <p>No published versions yet.</p>}</Card>
-    </div>
+    </section>
   </section>
 }
 

@@ -77,13 +77,24 @@
   .app-editor-panels form { min-width: 0; }
 }
 
-.app-editor-top { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
-.app-editor-identity, .app-editor-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.app-editor-identity h2 { font-size: clamp(1.05rem, 2vw, 1.4rem); }
-.app-editor-top [role="status"] { color: var(--muted); font-size: .84rem; }
-@media (min-width: 1024px) {
-  .app-editor-top { grid-template-columns: minmax(0, 1fr) auto; }
-  .app-editor-top [role="status"] { grid-column: 1 / -1; }
+/* Keep navigation above the canvas and display one tool at a time. */
+.app-editor-command { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.app-editor-title h1 { font-size: clamp(1rem, 3vw, 1.45rem); overflow-wrap: anywhere; }
+.app-editor-title [role="status"] { color: var(--muted); font-size: .8rem; }
+.app-editor-navigation, .app-logic-navigation { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 4px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }
+.app-editor-navigation button, .app-logic-navigation button { border: 0; min-width: 0; padding: 6px 3px; min-height: 44px; }
+.app-editor-navigation button[aria-pressed="true"], .app-logic-navigation button[aria-pressed="true"] { background: var(--soft); color: var(--ink); }
+.app-logic-navigation { margin-bottom: 12px; }
+.app-design-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 6px; margin-bottom: 10px; }
+.app-design-tools label, .app-add-screen label { margin-bottom: 0; }
+.app-design-tools select, .app-design-tools button { min-height: 44px; }
+.app-add-screen:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; gap: 8px; padding: 12px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.app-editor > section:not([aria-label="Design"]) { width: min(100%, 840px); }
+.app-editor section[aria-label="Members"] { width: min(100%, 540px); }
+@media (max-width: 420px) {
+  .app-editor-navigation button { flex-direction: column; gap: 3px; font-size: .75rem; }
+  .app-logic-navigation button, .app-design-tools button { font-size: .76rem; }
+  .app-add-screen:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
 }
 @media (min-width: 761px) and (max-width: 960px) {
   .app-create form { grid-template-columns: repeat(2, minmax(0, 1fr)); }

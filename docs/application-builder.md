@@ -6,6 +6,8 @@ Studio uses Apps as its visual editor. The homepage shows the site name and desc
 
 ## Design and connect the app
 
+**Design** opens the canvas, screens, and preview. **Logic** contains Data, State, Actions, and Advanced JSON. **Members** contains invitations. **Releases** contains the live app link and published versions.
+
 - Arrange components in Puck. Use **Shared layout** for navigation or other blocks that belong on every screen. The app document holds stable block IDs and nested slots. Puck edits a projection of this document.
 - Add **Header** and **Footer** under **Shared layout** for consistent branding across screens. The Header can display screen links. A top-level shared Footer appears after each screen and can include a contact or website link.
 - Use **State** for screen, app session, or URL variables. In supported text and visibility fields, use bindings such as `{{state.status}}`, `{{user.name}}`, `{{route.id}}`, and `{{role.manager}}`. A button with a visibility binding is hidden when its value is empty, false, or zero.
