@@ -1,3 +1,4 @@
+import { applications } from './applications'
 import { media } from './media'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -167,6 +168,36 @@ app.use('/api/admin/*', async (c, next) => {
   await next()
 })
 app.route('/', media)
+app.route('/', applications({
+  db, sqlite: type === 'sqlite',
+  blocks: async () => ({ activePlugins: await enabledPlugins(), remotePackages: await activePackages() }),
+  owner: async () => (await siteSettings())?.owner,
+  session: async headers => {
+    const user = (await auth.api.getSession({ headers }))?.user
+    return user && { id: user.id, email: user.email, name: user.name }
+  },
+  connection: async () => {
+    const record = await storedConnection()
+    if (record) return encryption.open(record.credentials)
+    const databaseUrl = process.env.DATABASE_URL
+    return databaseUrl && /^postgres(?:ql)?:/.test(databaseUrl) ? databaseUrl : undefined
+  },
+  plugin: async (id, operation, appId, user, input) => {
+    const row = await db.selectFrom('plugin').select('executable').where('id', '=', id).where('active', '=', 1).executeTakeFirst()
+    if (!row?.executable) throw new Error('App plugin is unavailable')
+    const packageModule = await loadServerPlugin(installedEnvelope.parse(JSON.parse(row.executable)))
+    const actions = packageModule.loaded.appActions
+    const declared = packageModule.payload.appOperations
+    if (packageModule.payload.id !== id || !actions || !Object.hasOwn(actions, operation) || !declared || !Object.hasOwn(declared, operation))
+      throw new Error('App plugin operation is unavailable')
+    const schema = (fields: Record<string, 'string' | 'number' | 'boolean'>) => z.strictObject(Object.fromEntries(
+      Object.entries(fields).map(([name, field]) => [name, field === 'string' ? z.string().max(8000) : field === 'number' ? z.number() : z.boolean()])
+    ))
+    const contract = declared[operation]
+    const result = await actions[operation]({ appId, user, input: schema(contract.input).parse(input) })
+    return schema(contract.output).parse(result)
+  }
+}))
 app.get('/api/admin/dashboard', async c => {
   const entries = await db.selectFrom('content').select(['id', 'kind', 'title', 'slug', 'updated', 'liveSlug']).orderBy('updated', 'desc').execute()
   const site = await siteSettings()
@@ -366,7 +397,7 @@ app.get('/api/admin/content/:id', async c => {
 app.put('/api/admin/content/:id', async c => {
   const input = draftInput.extend({ version: z.number().int().positive(), action: z.enum(['save', 'publish', 'unpublish']) }).parse(await c.req.json())
   const id = c.req.param('id')
-  if (['admin', 'api', 'assets', 'blog', 'healthz'].includes(input.slug)) return c.json({ error: 'Choose a different slug. This address is reserved.' }, 400)
+  if (['admin', 'api', 'assets', 'blog', 'healthz', 'apps'].includes(input.slug)) return c.json({ error: 'Choose a different slug. This address is reserved.' }, 400)
   const blocks = JSON.stringify(input.document)
   if (Buffer.byteLength(blocks) > 55_000) return c.json({ error: 'This document exceeds the 55 KB limit.' }, 413)
   const version = input.version + 1
@@ -392,6 +423,7 @@ app.delete('/api/admin/content/:id', async c => {
 app.use('/site.css', serveStatic({ root: './dist/admin' }))
 app.use('/assets/*', serveStatic({ root: './dist/admin' }))
 app.get('/admin/*', async c => c.html(await readFile('dist/admin/index.html', 'utf8')))
+app.get('/apps/:slug/*', async c => c.html(await readFile('dist/admin/index.html', 'utf8')))
 app.get('/healthz', async c => { await siteSettings(); return c.json({ status: 'ok' }) })
 
 app.get('*', async c => {

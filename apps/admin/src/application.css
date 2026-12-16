@@ -1,0 +1,28 @@
+@layer theme, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@theme inline {
+  --color-background: var(--app-background);
+  --color-foreground: var(--app-foreground);
+  --color-card: var(--app-card);
+  --color-border: var(--app-border);
+  --color-primary: var(--app-primary);
+  --color-primary-foreground: var(--app-primary-foreground);
+  --color-muted-foreground: var(--app-muted);
+}
+.app-surface, .app-building {
+  --app-background: #f8fafc;
+  --app-card: #fff;
+  --app-foreground: #0f172a;
+  --app-muted: #475569;
+  --app-border: #cbd5e1;
+  --app-primary: #3730a3;
+  --app-primary-foreground: #fff;
+}
+.app-surface { background: var(--app-background); color: var(--app-foreground); min-height: 100dvh; padding: clamp(16px, 4vw, 48px); }
+.app-surface > main { max-width: 1100px; margin: auto; }
+.app-surface :where(input,select,textarea), .app-building :where(input,select,textarea) { color: inherit; }
+.app-screen > * + * { margin-top: 16px; }
+.app-builder-canvas { min-height: 55vh; }
+.app-editor-panels { display: grid; grid-template-columns: repeat(auto-fit,minmax(240px,1fr)); gap: 12px; }
+.app-editor-panels textarea { font-family: monospace; min-height: 160px; width: 100%; }

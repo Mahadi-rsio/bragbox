@@ -272,6 +272,10 @@ const nativePackage = remoteRelease.extend({
 export const serverPluginManifest = remoteRelease.extend({
   id: remotePluginId,
   format: z.literal(3),
+  appOperations: z.record(z.string().regex(/^[a-z][a-z0-9_-]{0,59}$/), z.object({
+    input: z.record(z.string().regex(/^[a-z][a-z0-9_-]{0,59}$/), z.enum(['string', 'number', 'boolean'])),
+    output: z.record(z.string().regex(/^[a-z][a-z0-9_-]{0,59}$/), z.enum(['string', 'number', 'boolean']))
+  })).optional(),
   block: z.object({
     layout: z.literal('signup'),
     title: remoteField,

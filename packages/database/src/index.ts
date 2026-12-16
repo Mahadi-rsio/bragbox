@@ -25,7 +25,11 @@ export interface Content {
   liveTitle: string | null
   liveBlocks: string | null
 }
-interface Database {
+export interface Database {
+  application: { id: string; slug: string; title: string; draft: string; live: string | null; version: number }
+  app_revision: { appId: string; version: number; document: string }
+  app_member: { appId: string; userId: string; role: 'manager' | 'member' }
+  app_invite: { tokenHash: string; appId: string; email: string; role: 'manager' | 'member'; expiresAt: string }
   site: Site
   content: Content
   revision: { contentId: string; version: number; title: string; slug: string; blocks: string; updated: string }
@@ -135,7 +139,25 @@ const executablePlugins: Migration = {
   }
 }
 
+const applications: Migration = {
+  async up(db) {
+    await db.schema.createTable('application').addColumn('id', 'varchar(36)', c => c.primaryKey())
+      .addColumn('slug', 'varchar(120)', c => c.notNull().unique()).addColumn('title', 'varchar(120)', c => c.notNull())
+      .addColumn('draft', 'text', c => c.notNull()).addColumn('live', 'text').addColumn('version', 'integer', c => c.notNull()).execute()
+    await db.schema.createTable('app_revision').addColumn('appId', 'varchar(36)', c => c.references('application.id').onDelete('cascade').notNull())
+      .addColumn('version', 'integer', c => c.notNull()).addColumn('document', 'text', c => c.notNull())
+      .addPrimaryKeyConstraint('app_revision_pk', ['appId', 'version']).execute()
+    await db.schema.createTable('app_member').addColumn('appId', 'varchar(36)', c => c.references('application.id').onDelete('cascade').notNull())
+      .addColumn('userId', 'varchar(64)', c => c.notNull()).addColumn('role', 'varchar(10)', c => c.notNull())
+      .addPrimaryKeyConstraint('app_member_pk', ['appId', 'userId']).execute()
+    await db.schema.createTable('app_invite').addColumn('tokenHash', 'varchar(64)', c => c.primaryKey())
+      .addColumn('appId', 'varchar(36)', c => c.references('application.id').onDelete('cascade').notNull())
+      .addColumn('email', 'varchar(254)', c => c.notNull()).addColumn('role', 'varchar(10)', c => c.notNull())
+      .addColumn('expiresAt', 'varchar(30)', c => c.notNull()).execute()
+  }
+}
+
 export async function migrate(db: Kysely<Database>) {
-  const result = await new Migrator({ db, provider: { async getMigrations() { return { '001_initial': initial, '002_plugins': plugins, '003_plugin_connection': pluginConnection, '004_remote_packages': remotePackages, '005_executable_plugins': executablePlugins } } } }).migrateToLatest()
+  const result = await new Migrator({ db, provider: { async getMigrations() { return { '001_initial': initial, '002_plugins': plugins, '003_plugin_connection': pluginConnection, '004_remote_packages': remotePackages, '005_executable_plugins': executablePlugins, '006_applications': applications } } } }).migrateToLatest()
   if (result.error) throw result.error
 }

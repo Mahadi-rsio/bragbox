@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { Component, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
@@ -324,6 +325,9 @@ function Builder({ initial, site, activePlugins, remotePackages, back }: { initi
   </div>
 }
 
+const ApplicationWorkspace = lazy(() => import('./app-workspace'))
+const ApplicationRuntime = lazy(() => import('./application-runtime'))
+
 function Studio({ data, refresh, logout }: { data: Dashboard; refresh: () => Promise<void>; logout: () => Promise<void> }) {
   const [tab, setTab] = useState('Dashboard')
   const [entry, setEntry] = useState<Content>()
@@ -345,7 +349,7 @@ function Studio({ data, refresh, logout }: { data: Dashboard; refresh: () => Pro
     finally { setBusy(false) }
   }
   if (entry) return <Builder initial={entry} site={site} activePlugins={data.activePlugins} remotePackages={data.remotePackages} back={() => { setEntry(undefined); void run(refresh) }} />
-  const nav = [{ label: 'Dashboard', icon: LayoutDashboard }, { label: 'Pages', icon: FileText }, { label: 'Posts', icon: FileText }, { label: 'Plugin Store', icon: Plug }, { label: 'Database', icon: Database }, { label: 'Settings', icon: Settings }]
+  const nav = [{ label: 'Dashboard', icon: LayoutDashboard }, { label: 'Apps', icon: LayoutDashboard }, { label: 'Pages', icon: FileText }, { label: 'Posts', icon: FileText }, { label: 'Plugin Store', icon: Plug }, { label: 'Database', icon: Database }, { label: 'Settings', icon: Settings }]
   const contentTab = ['Dashboard', 'Pages', 'Posts'].includes(tab)
   return <div className="shell"><aside className="sidebar"><Brand /><div className="site-switch"><span>{site.name[0]?.toUpperCase()}</span><div>{site.name}<small>Website workspace</small></div></div>
     <nav>{nav.map(({ label, icon: Icon }) => <button aria-current={tab === label ? 'page' : undefined} key={label} onClick={() => { setTab(label); setCreating(false); setSearch(''); setError('') }}><Icon size={17} />{label}</button>)}</nav>
@@ -354,7 +358,7 @@ function Studio({ data, refresh, logout }: { data: Dashboard; refresh: () => Pro
     <div className="workspace-inner"><div className="page-heading"><div><h1>{tab === 'Dashboard' ? 'Overview' : tab}</h1><p>{tab === 'Dashboard' ? 'See what’s published and pick up where you left off.' : tab === 'Settings' ? 'Manage your website identity and appearance.' : tab === 'Plugin Store' ? 'Install and manage bundled extensions.' : tab === 'Database' ? 'Manage the PostgreSQL connection used by plugins.' : `Manage and publish your ${tab.toLowerCase()}.`}</p></div>
     {contentTab && <button className="primary" onClick={() => setCreating(!creating)}><Plus size={17} /> New content</button>}</div>
     {error && <p className="error" role="alert">{error}</p>}
-    {tab === 'Plugin Store' ? <PluginStore refresh={refresh} /> : tab === 'Database' ? <DatabaseConnector /> : tab === 'Settings' ? <form className="card settings" onSubmit={e => {
+    {tab === 'Apps' ? <Suspense fallback={<p>Loading Apps…</p>}><ApplicationWorkspace activePlugins={data.activePlugins} remotePackages={data.remotePackages} /></Suspense> : tab === 'Plugin Store' ? <PluginStore refresh={refresh} /> : tab === 'Database' ? <DatabaseConnector /> : tab === 'Settings' ? <form className="card settings" onSubmit={e => {
       e.preventDefault(); const input = Object.fromEntries(new FormData(e.currentTarget))
       void run(async () => { await api('admin/site', 'PUT', input); await refresh() })
     }}><label>Website name<input name="name" required defaultValue={site.name} /></label><label>Description<textarea name="description" defaultValue={site.description} /></label>
@@ -399,6 +403,7 @@ function App() {
 class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false }
   static getDerivedStateFromError() { return { failed: true } }
+  componentDidCatch(error: Error) { console.error(error) }
   render() { return this.state.failed ? <main className="loading"><h1>Studio stopped unexpectedly</h1><button onClick={() => location.reload()}>Reload Studio</button></main> : this.props.children }
 }
-createRoot(document.getElementById('root')!).render(<Boundary><App /></Boundary>)
+createRoot(document.getElementById('root')!).render(<Boundary>{location.pathname.startsWith('/apps/') ? <Suspense fallback={<p>Loading app…</p>}><ApplicationRuntime /></Suspense> : <App />}</Boundary>)

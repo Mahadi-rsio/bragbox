@@ -17,7 +17,9 @@ const signedPayload = z.union([
   serverPluginManifest.extend({ moduleSha256: z.string().regex(/^[a-f0-9]{64}$/) }).strict()
 ])
 type RouteContext = { db: Kysely<never>; siteId: string; publicRoutes: Hono; adminRoutes: Hono }
-type ExtensionModule = { migrations: Record<string, Migration>; register: (context: RouteContext) => void }
+type ExtensionModule = { migrations: Record<string, Migration>; register: (context: RouteContext) => void
+  appActions?: Record<string, (input: { appId: string; user: { id: string; email: string }; input: unknown }) => Promise<unknown>>
+}
 
 const publicKeys = (process.env.PLUGIN_SIGNING_PUBLIC_KEYS ?? '').split(',').filter(Boolean).map(encoded => {
   const key = createPublicKey({ key: Buffer.from(encoded.trim(), 'base64'), format: 'der', type: 'spki' })

@@ -43,7 +43,7 @@ test('set up Studio, create a page in the builder, and publish it', async ({ pag
   await expect(page.getByRole('alert')).toContainText('Enter a PostgreSQL URL')
   const postgres = process.env.PLAYWRIGHT_PLUGIN_DATABASE_URL
   const signed = !!(postgres && process.env.PLUGIN_REGISTRY_URL && process.env.PLUGIN_SIGNING_PUBLIC_KEYS)
-  if (signed) test.setTimeout(60_000)
+  if (postgres) test.setTimeout(90_000)
   if (postgres) {
     await url.fill(postgres)
     await page.getByRole('button', { name: 'Test connection' }).click()
@@ -167,4 +167,60 @@ test('set up Studio, create a page in the builder, and publish it', async ({ pag
     await page.getByRole('article').filter({ hasText: 'Launch Waitlist' }).getByRole('button', { name: 'Open inbox' }).click()
     await expect(page.getByRole('heading', { name: 'launch@example.test', exact: true })).toBeVisible()
   }
+  if (postgres) {
+    await page.goto('/admin')
+    await page.getByRole('button', { name: 'Apps', exact: true }).click()
+    await page.getByLabel('App name').fill('Team tasks')
+    await page.getByLabel('App slug').fill('team-tasks')
+    await page.getByRole('button', { name: 'Create app' }).click()
+    await expect(page.getByLabel('Active screen')).toBeVisible()
+    await page.getByRole('button', { name: 'Publish app', exact: true }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'App published' })).toBeVisible()
+    await page.getByLabel('Invite email').fill('task-member@example.test')
+    await page.getByRole('button', { name: 'Create invite link' }).click()
+    const invitation = page.getByLabel('Invitation link')
+    await expect(invitation).toHaveValue(/invite=/)
+    const browser = page.context().browser()!
+    const memberContext = await browser.newContext()
+    try {
+      const member = await memberContext.newPage()
+      const appErrors: string[] = []
+      member.on('console', message => { if (message.type() === 'error') appErrors.push(message.text()) })
+      member.on('pageerror', error => appErrors.push(error.message))
+      await member.goto(await invitation.inputValue())
+      await expect(member.getByRole('heading', { name: 'Accept your invitation' })).toBeVisible()
+      await member.getByLabel('Name', { exact: true }).fill('Task Member')
+      await member.getByLabel('Password', { exact: true }).fill('test-member-password-123')
+      await member.getByRole('button', { name: 'Create account' }).click()
+      await expect.poll(async () => {
+        if (await member.getByRole('heading', { name: 'Tasks', exact: true }).isVisible()) return 'Tasks'
+        return appErrors.join('\n')
+      }).toBe('Tasks')
+      await expect(member.getByRole('link', { name: 'New task' })).toHaveCount(0)
+
+      await page.goto('/apps/team-tasks/')
+      await page.getByRole('button', { name: 'New task', exact: true }).click()
+      await page.getByLabel('Title', { exact: true }).fill('Verify task permissions')
+      await page.getByLabel('Assignee').selectOption({ label: 'Task Member' })
+      await page.getByRole('button', { name: 'Save task' }).click()
+      await expect(page.getByRole('link', { name: 'Verify task permissions' })).toBeVisible()
+
+      await member.reload()
+      await member.getByRole('link', { name: 'Verify task permissions' }).click()
+      await expect(member.getByLabel('Title', { exact: true })).toBeDisabled()
+      await member.getByLabel('Status', { exact: true }).selectOption('Done')
+      await member.getByRole('button', { name: 'Save task' }).click()
+      await expect(member.getByRole('cell', { name: 'Done', exact: true })).toBeVisible()
+      await member.getByRole('combobox', { name: 'Status' }).selectOption('Open')
+      await expect(member.getByText('No records match this view.')).toBeVisible()
+      await expect(member).toHaveURL(/status=Open/)
+      await member.getByRole('combobox', { name: 'Status' }).selectOption('Done')
+      await expect(member.getByRole('link', { name: 'Verify task permissions' })).toBeVisible()
+      const forbidden = await member.request.post(new URL('/api/apps/team-tasks/actions/create-task/1', member.url()).href, {
+        headers: { Origin: new URL(member.url()).origin }, data: { values: {} }
+      })
+      expect(forbidden.status()).toBe(403)
+    } finally { await memberContext.close() }
+  }
+
 })

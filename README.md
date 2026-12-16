@@ -84,3 +84,5 @@ See [architecture and release scope](docs/architecture.md) for package boundarie
 
 - [Develop a plugin](docs/plugin-development.md)
 - [Current features and backlog](todo.md)
+
+See the [Application Builder guide](docs/application-builder.md) to publish a login-protected task manager or start from a blank app.
