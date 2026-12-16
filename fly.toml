@@ -1,6 +1,10 @@
 app = "bragbox"
 primary_region = "iad"
 
+[env]
+  MARKETPLACE_URL = "https://bragbox-marketplace.rsioex.workers.dev"
+  MARKETPLACE_PUBLIC_KEY = "MCowBQYDK2VwAyEAQoiU79f3z6sEfECpjdyt/FyYXb/xLQENcN7OXadQn34="
+
 [build]
   dockerfile = "deploy/docker/Dockerfile"
   build-target = "fly"
