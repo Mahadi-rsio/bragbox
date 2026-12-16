@@ -1,5 +1,6 @@
 import { releasePath, type BlockRelease } from '../../../packages/sdk/src/marketplace'
 import { MarketplaceBlock } from './marketplace-block'
+import { simpleAuthRelease } from '../../../packages/sdk/src/simple-auth'
 import { MediaPicker } from './MediaPicker'
 import { createContext, useContext, useEffect, useState, type FormEvent } from 'react'
 import { type Config, type Data, type SlotComponent } from '@puckeditor/core'
@@ -247,6 +248,11 @@ function Tabs({ children: First, secondary: Second, firstLabel, secondLabel, edi
   </Card>
 }
 
+function InstalledAuthBlock(props: Parameters<typeof MarketplaceBlock>[0]) {
+  const runtime = useContext(RuntimeContext)
+  return runtime && !runtime.readOnly ? null : <MarketplaceBlock {...props} />
+}
+
 function InstalledFormBlock({ slugId, ...props }: Parameters<typeof MarketplaceBlock>[0] & { slugId: string }) {
   const runtime = useContext(RuntimeContext)
   const url = runtime && `/${encodeURIComponent(runtime.slug)}/${encodeURIComponent(slugId)}`
@@ -319,6 +325,7 @@ export function appConfig(documents: AppNode[][] = [], marketplace: BlockRelease
             editing: Boolean(props.puck?.isEditing ?? props.editMode), values: Object.fromEntries(Object.keys(block.fields)
               .map(key => [key, String(props[key] ?? '')]))
           }
+          if (path === simpleAuthRelease) return <InstalledAuthBlock {...common} />
           return release.publicForm
             ? <InstalledFormBlock {...common} slugId={fromPuckKey(props.id)} />
             : <MarketplaceBlock {...common} />

@@ -8,6 +8,8 @@ import type { Database } from '../../../packages/database/src/index'
 import { postgresDatabase } from '../../../packages/database/src/postgres'
 import type { D1Database } from '@cloudflare/workers-types'
 import { applicationSchema, taskTemplate, type Application, type Collection, type Scalar } from '../../../packages/sdk/src/application'
+import { releasePath, type BlockRelease } from '../../../packages/sdk/src/marketplace'
+import { simpleAuthBlock, simpleAuthRelease, simpleAuthSettings } from '../../../packages/sdk/src/simple-auth'
 
 type AppRows = {
   brg_app_record: { id: string; appId: string; collection: string; data: Record<string, Scalar>; version: number }
@@ -20,7 +22,7 @@ type Context = {
   owner: () => Promise<string | undefined>
   session: (headers: Headers) => Promise<Session | undefined>
   connection: () => Promise<string | undefined>
-  blocks: () => Promise<{ marketplaceBlocks: unknown[] }>
+  blocks: () => Promise<{ marketplaceBlocks: BlockRelease[] }>
   marketplaceAction?: (release: string, operation: string, input: unknown) => Promise<unknown>
 }
 const role = z.enum(['manager', 'member'])
@@ -214,6 +216,25 @@ export function applications(ctx: Context) {
   })
   router.get('/api/apps/:slug', async c => {
     const current = await access(c.req.param('slug'), c.req.raw.headers)
+    if (current.error === 401) {
+      c.header('Cache-Control', 'no-store')
+      const app = await db.selectFrom('application').select('live').where('slug', '=', c.req.param('slug')).executeTakeFirst()
+      if (app?.live) {
+        const document = applicationSchema.parse(JSON.parse(app.live))
+        const nodes = [...document.shared, ...document.screens.flatMap(screen => screen.nodes)]
+        for (let index = 0; index < nodes.length; index++) {
+          const node = nodes[index]
+          if (node.type === `market:${simpleAuthRelease}/${simpleAuthBlock}`) {
+            const { marketplaceBlocks } = await ctx.blocks()
+            if (marketplaceBlocks.some(pack => releasePath(pack) === simpleAuthRelease)) {
+              return c.json({ error: 'Application access unavailable.', signIn: simpleAuthSettings.parse(node.props) }, 401)
+            }
+            break
+          }
+          if (node.slots) nodes.push(...node.slots.children, ...(node.slots.secondary ?? []))
+        }
+      }
+    }
     if (current.error) return c.json({ error: 'Application access unavailable.' }, current.error)
     const { app, user, document } = current
     const members = await db.selectFrom('app_member').innerJoin('user', 'user.id', 'app_member.userId')

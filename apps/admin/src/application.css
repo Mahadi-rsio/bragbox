@@ -116,3 +116,10 @@
 .app-block-drawer-item button:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
 
 .app-block-drawer-item > :first-child { touch-action: none; }
+
+.simple-auth{border-top:4px solid #6da34e;padding:clamp(1.1rem,5vw,2rem)}
+.simple-auth h1{margin:0 0 .35rem;color:#163d33;font-size:clamp(1.6rem,5vw,2rem);line-height:1.15;letter-spacing:-.035em}
+.simple-auth > p{margin:0 0 1rem;color:#4b6258}
+.simple-auth form{margin-top:1rem}
+.simple-auth form button{min-height:2.75rem;background:#163d33;color:white}
+.simple-auth [role="alert"]{margin:1rem 0 0;color:#a32126}

@@ -1,4 +1,5 @@
 import type { BlockRelease } from '../../../packages/sdk/src/marketplace'
+import type { SimpleAuthSettings } from '../../../packages/sdk/src/simple-auth'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Render } from '@puckeditor/core'
 import type { Application, RecordRow, Scalar } from '../../../packages/sdk/src/application'
@@ -12,7 +13,7 @@ type PublishedApp = {
   marketplaceBlocks?: BlockRelease[]
 }
 
-function SignIn({ slug, refresh }: { slug: string; refresh: () => void }) {
+function SignIn({ slug, refresh, settings }: { slug: string; refresh: () => void; settings?: SimpleAuthSettings }) {
   const token = new URLSearchParams(location.search).get('invite')
   const [error, setError] = useState('')
   const [needsAccount, setNeedsAccount] = useState(false)
@@ -52,13 +53,14 @@ function SignIn({ slug, refresh }: { slug: string; refresh: () => void }) {
     } catch (error) { setError((error as Error).message) }
     finally { setBusy(false) }
   }
-  return <Card className="mx-auto mt-12 max-w-md">
-    <h1>{needsAccount ? 'Accept your invitation' : 'Sign in to the app'}</h1>
+  return <Card className={`mx-auto mt-12 max-w-md${settings ? ' simple-auth' : ''}`}>
+    <h1>{needsAccount ? 'Accept your invitation' : settings?.title || 'Sign in to the app'}</h1>
+    {settings?.description && !needsAccount && <p>{settings.description}</p>}
     <form onSubmit={submit} className="grid gap-3">
       {needsAccount && <label>Name<Input name="name" autoComplete="name" required /></label>}
       <label>Email<Input type="email" required value={email} onChange={e => setEmail(e.target.value)} readOnly={needsAccount} autoComplete="email" /></label>
       <label>Password<Input name="password" type="password" autoComplete={needsAccount ? 'new-password' : 'current-password'} required minLength={needsAccount ? 12 : undefined} /></label>
-      <Button disabled={busy}>{needsAccount ? 'Create account' : 'Sign in'}</Button>
+      <Button disabled={busy}>{busy ? 'Please wait…' : needsAccount ? 'Create account' : settings?.button || 'Sign in'}</Button>
     </form>
     {error && <p role="alert">{error}</p>}
   </Card>
@@ -151,15 +153,15 @@ export default function ApplicationRuntime() {
   const [, , slug, ...parts] = location.pathname.split('/')
   const screenPath = '/' + parts.filter(Boolean).join('/')
   const [data, setData] = useState<PublishedApp>()
-  const [error, setError] = useState<{ status?: number; message: string }>()
+  const [error, setError] = useState<{ status?: number; message: string; data?: { signIn?: SimpleAuthSettings } }>()
   async function refresh() {
     try { setData(await appRequest<PublishedApp>(`/apps/${encodeURIComponent(slug)}`)); setError(undefined) }
-    catch (error) { setError(error as Error & { status?: number }) }
+    catch (error) { setError(error as Error & { status?: number; data?: { signIn?: SimpleAuthSettings } }) }
   }
   useEffect(() => { void refresh() }, [slug])
   const canSignIn = error?.status === 401 || (error?.status === 403 && new URLSearchParams(location.search).has('invite'))
   return <div className="app-surface">{data ? <Published slug={slug} screenPath={screenPath} data={data} /> : canSignIn
-    ? <SignIn slug={slug} refresh={() => void refresh()} />
+    ? <SignIn slug={slug} refresh={() => void refresh()} settings={error?.data?.signIn} />
     : error ? <Card><h1>App unavailable</h1><p role="alert">{error.message}</p><Button variant="outline" onClick={() => void appRequest('/auth/sign-out', 'POST', {}).then(() => location.reload())}>Sign out</Button></Card>
       : <p role="status">Loading app…</p>}</div>
 }

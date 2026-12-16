@@ -9,6 +9,7 @@ import { expect, test } from 'vitest'
 import { createApp } from '../../apps/server/src/app'
 import { localMarketplace } from '../../apps/server/src/local-marketplace'
 import { connect, migrate } from '../../packages/database/src/index'
+import { simpleAuthFields, simpleAuthRelease } from '../../packages/sdk/src/simple-auth'
 
 test('a standalone Studio installs trusted code, publishes a form, and retains submissions across reinstall', async () => {
   const temp = await mkdtemp(join(tmpdir(), 'bragbox-docker-marketplace-'))
@@ -34,6 +35,12 @@ test('a standalone Studio installs trusted code, publishes a form, and retains s
     } }
   }
   const path = 'example/contact-form/1.0.0'
+  const authUI = await readFile('apps/marketplace/simple-auth/preview.html', 'utf8')
+  const authRelease = {
+    format: 1, publisher: 'bragbox', package: 'simple-auth', version: '1.0.0',
+    name: 'Bragbox Simple Auth', description: 'App sign-in', sha256: digest(authUI),
+    blocks: [{ id: 'sign-in', label: 'Simple Auth Sign-in', fields: simpleAuthFields }]
+  }
   const signed = (manifest: unknown) => {
     const payload = Buffer.from(JSON.stringify(manifest))
     return { payload: payload.toString('base64'), signature: sign(null, payload, keys.privateKey).toString('base64') }
@@ -44,7 +51,9 @@ test('a standalone Studio installs trusted code, publishes a form, and retains s
     async fetch(request: Request) {
       if (!online) throw new Error('Marketplace is offline')
       const url = new URL(request.url).pathname
-      if (url === '/api/releases') return Response.json([signed(release)])
+      if (url === '/api/releases') return Response.json([signed(release), signed(authRelease)])
+      if (url.endsWith('/' + simpleAuthRelease + '/bundle')) return new Response(authUI)
+      if (url.endsWith('/' + simpleAuthRelease)) return Response.json(signed(authRelease))
       if (url.endsWith('/bundle')) return new Response(ui)
       if (url.endsWith('/backend')) return new Response(corrupt ? 'wrong artifact' : handler)
       return Response.json(signed(release))
@@ -77,16 +86,27 @@ test('a standalone Studio installs trusted code, publishes a form, and retains s
     expect((await apply('install', true)).status).toBe(502)
     corrupt = false
     expect((await apply('install', true)).status).toBe(200)
+    const authPlugin = '/api/admin/marketplace/' + simpleAuthRelease
+    expect((await request(authPlugin, 'PUT', { action: 'install' }, true)).status).toBe(200)
     expect(await (await request('/marketplace-frame/' + path)).text()).toBe(ui)
     const created = await request('/api/admin/apps', 'POST', { title: 'Public Contact', slug: 'contact', template: 'blank' }, true)
     const { id } = await created.json() as { id: string }
     const entry = await (await request('/api/admin/apps/' + id, 'GET', undefined, true)).json() as { version: number; draft: string }
     const document = JSON.parse(entry.draft)
+    document.shared = [{ id: 'login', type: 'market:' + simpleAuthRelease + '/sign-in', props: {
+      title: 'Members sign in', description: 'Use your invitation.', button: 'Continue'
+    } }]
     document.screens[0].nodes = [{ id: 'contact-node', type: 'market:' + path + '/contact', props: { title: 'Contact us' } }]
     const form = '/api/public/forms/contact/contact-node'
     expect((await request(form)).status).toBe(404)
+    expect(await (await request('/api/apps/contact')).json()).toEqual({ error: 'Application access unavailable.' })
     expect((await request('/api/admin/apps/' + id, 'PUT', { version: entry.version, publish: true, document }, true)).status).toBe(200)
-    expect((await request('/api/apps/contact')).status).toBe(401)
+    const signedOut = await request('/api/apps/contact')
+    expect(signedOut.status).toBe(401)
+    expect(await signedOut.json()).toEqual({ error: 'Application access unavailable.', signIn: document.shared[0].props })
+    expect((await request('/api/apps/contact', 'GET', undefined, true)).status).toBe(200)
+    expect((await request(authPlugin, 'PUT', { action: 'disable' }, true)).status).toBe(200)
+    expect(await (await request('/api/apps/contact')).json()).toEqual({ error: 'Application access unavailable.' })
     expect(await (await request('/forms/contact/contact-node')).text()).toContain('Send message')
     const { token } = await (await request(form)).json() as { token: string }
     const values = { name: 'Jane Doe', email: 'JANE@example.com', message: 'Hello from Docker.' }

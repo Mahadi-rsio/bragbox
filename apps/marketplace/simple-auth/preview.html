@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#eef7f2}
+  main{display:flow-root;padding:1rem}
+  section{max-width:30rem;margin:auto;padding:clamp(1.3rem,5vw,2.2rem);border-radius:1.15rem;background:#163d33}
+  svg{width:2.4rem;height:2.4rem;padding:.5rem;border-radius:.65rem;background:#d1fa9a;color:#1b3c31}
+  h2{font-size:clamp(1.45rem,6vw,2rem);line-height:1.1;margin:.55rem 0}.description{color:#d1e4db}
+  .button{display:inline-block;margin-top:.8rem;padding:.55rem .9rem;border-radius:.5rem;background:#d1fa9a;color:#1b3c31;font-weight:700}
+  small{display:block;margin-top:1.2rem;color:#d1e4db}
+</style>
+<main>
+  <section>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/></svg>
+    <h2 id="heading">Welcome back</h2>
+    <p class="description" id="description"></p>
+    <span class="button" id="action">Continue securely</span>
+    <small>Sign-in page preview. The live form appears before members enter the app.</small>
+  </section>
+</main>
+<script>
+  const main = document.querySelector('main');
+  addEventListener('message', event => {
+    if (event.source !== parent || event.data?.type !== 'bragbox:render' || event.data.block !== 'sign-in') return;
+    const values = event.data.values;
+    document.querySelector('#heading').textContent = values.title || 'Welcome back';
+    document.querySelector('#description').textContent = values.description || '';
+    document.querySelector('#action').textContent = values.button || 'Continue securely';
+  });
+  new ResizeObserver(() => parent.postMessage({ type: 'bragbox:resize', height: main.getBoundingClientRect().height }, '*')).observe(main);
+</script>
+</html>
