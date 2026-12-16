@@ -48,3 +48,43 @@
   .app-editor input, .app-editor select, .app-editor textarea { font-size: 16px; }
   .app-builder-canvas { margin-inline: -10px; border-radius: 0; border-inline: 0; }
 }
+
+:root[data-mode="dark"] .app-building {
+  --app-background: #1a192a;
+  --app-card: #222236;
+  --app-foreground: #f5f3ff;
+  --app-muted: #c1bed3;
+  --app-border: #49465f;
+  --app-primary: #6658e6;
+}
+.app-building :where(h3, label, p) { overflow-wrap: anywhere; }
+.app-building h3 { margin: 0; }
+.app-library, .app-library-list { display: grid; gap: 16px; min-width: 0; }
+.app-create form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 12px; align-items: end; }
+.app-create form label { margin: 0; }
+.app-create form button { min-height: 39px; }
+.app-library-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
+.app-card-top, .app-card-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.app-card-top { justify-content: space-between; }
+.app-card-actions a { display: inline-flex; align-items: center; gap: 5px; }
+.app-path { color: var(--app-muted); font-size: .85rem; margin-top: 5px; }
+.app-status { border: 1px solid var(--app-border); border-radius: 999px; padding: 4px 8px; font-size: .72rem; font-weight: 650; }
+.app-status.live { background: #e3f5ef; color: #165641; border-color: #c2e7da; }
+@media (max-width: 760px) {
+  .shell:has(.app-editor) { padding-bottom: 0; }
+  .app-create form { grid-template-columns: minmax(0, 1fr); }
+  .app-library :where(button, a) { min-height: 44px; }
+  .app-editor-panels form { min-width: 0; }
+}
+
+.app-editor-top { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
+.app-editor-identity, .app-editor-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.app-editor-identity h2 { font-size: clamp(1.05rem, 2vw, 1.4rem); }
+.app-editor-top [role="status"] { color: var(--muted); font-size: .84rem; }
+@media (min-width: 1024px) {
+  .app-editor-top { grid-template-columns: minmax(0, 1fr) auto; }
+  .app-editor-top [role="status"] { grid-column: 1 / -1; }
+}
+@media (min-width: 761px) and (max-width: 960px) {
+  .app-create form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

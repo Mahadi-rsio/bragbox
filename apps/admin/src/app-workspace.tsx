@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { ArrowUpRight, PanelsTopLeft } from 'lucide-react'
 import { Puck, Render, type Data } from '@puckeditor/core'
 import '@puckeditor/core/puck.css'
 import { applicationSchema, type Application } from '../../../packages/sdk/src/application'
@@ -128,16 +129,20 @@ function AppEditor({ entry, activePlugins, remotePackages, close }: Props & { en
 
   const previewConfig = useMemo(() => appConfig(activePlugins, remotePackages, [document.shared, nodes]), [preview, screenPath, activePlugins, remotePackages])
   return <section className="app-building app-editor">
-    <div className="flex flex-wrap items-center gap-2">
+    <header className="app-editor-top">
+      <div className="app-editor-identity">
       <Button variant="outline" onClick={() => { if (!dirty || confirm('Leave with unsaved changes?')) close() }}>Back to Apps</Button>
       <h2>{entry.title}</h2>
+      </div>
+      <div className="app-editor-actions">
       <Button variant="outline" onClick={() => { setPreview(!preview); setPuckKey(key => key + 1) }}>{preview ? 'Edit' : 'Preview'}</Button>
       <Button variant="outline" disabled={busy || !dirty || conflict.current} onClick={() => void save(false, document)}>Save draft</Button>
       <Button disabled={busy || conflict.current} onClick={() => void save(true, document)}>Publish app</Button>
       {published && <Button asChild variant="outline"><a href={`/apps/${entry.slug}/`} target="_blank" rel="noreferrer">Open live app</a></Button>}
       {conflict.current && <Button variant="outline" onClick={close}>Reload from Apps</Button>}
-    </div>
-    <p role="status">{status || (dirty ? 'Unsaved edits' : 'Draft ready')}</p>
+      </div>
+      <p role="status">{status || (dirty ? 'Unsaved edits' : 'Draft ready')}</p>
+    </header>
     <div className="flex flex-wrap gap-2">
       <label>Active screen<select value={screenPath} onChange={e => setScreenPath(e.target.value)}>
         {document.screens.map(screen => <option key={screen.path} value={screen.path}>{screen.title}</option>)}
@@ -193,9 +198,12 @@ export default function ApplicationWorkspace(props: Props) {
   const [apps, setApps] = useState<AppEntry[]>([])
   const [entry, setEntry] = useState<AppDraft>()
   const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [creating, setCreating] = useState(false)
   async function refresh() {
     try { setApps(await appRequest<AppEntry[]>('/admin/apps')) }
     catch (error) { setError((error as Error).message) }
+    finally { setLoading(false) }
   }
   async function open(id: string) {
     try { setEntry(await appRequest<AppDraft>(`/admin/apps/${id}`)) }
@@ -204,20 +212,32 @@ export default function ApplicationWorkspace(props: Props) {
   useEffect(() => { void refresh() }, [])
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    setCreating(true)
+    setError('')
     try {
       const { id } = await appRequest<{ id: string }>('/admin/apps', 'POST', Object.fromEntries(new FormData(event.currentTarget)))
       await open(id)
     } catch (error) { setError((error as Error).message) }
+    finally { setCreating(false) }
   }
   if (entry) return <AppEditor {...props} entry={entry} close={() => { setEntry(undefined); void refresh() }} />
-  return <section className="app-building grid gap-4">
-    <Card><h2>Create an app</h2><form className="flex flex-wrap items-end gap-3" onSubmit={create}>
+  return <section className="app-building app-library">
+    <Card className="app-create"><h2>Create an app</h2><form onSubmit={create}>
       <label>App name<Input name="title" required maxLength={120} /></label>
       <label>App slug<Input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={120} /></label>
-      <label>Template<select name="template"><option value="task-manager">Task manager</option><option value="blank">Blank</option></select></label><Button>Create app</Button>
+      <label>Template<select name="template"><option value="task-manager">Task manager</option><option value="blank">Blank</option></select></label>
+      <Button disabled={creating}>{creating ? 'Creating…' : 'Create app'}</Button>
     </form></Card>
     {error && <p role="alert">{error}</p>}
-    {apps.map(app => <Card key={app.id}><h3>{app.title}</h3><Button variant="outline" onClick={() => void open(app.id)}>Edit app</Button>
-      {app.live && <a href={`/apps/${app.slug}/`}>Open live app</a>}</Card>)}
+    <section className="app-library-list" aria-label="Your apps"><h2>Your apps</h2>
+      {loading ? <p role="status">Loading apps…</p> : !apps.length && !error ? <Card><p>Create an app to get started.</p></Card> : null}
+      <div className="app-library-grid">{apps.map(app => <Card key={app.id}>
+        <div className="app-card-top"><span className="shortcut-icon"><PanelsTopLeft size={19} /></span>
+          <span className={app.live ? 'app-status live' : 'app-status'}>{app.live ? 'Published' : 'Draft'}</span></div>
+        <div><h3>{app.title}</h3><p className="app-path">/apps/{app.slug}/</p></div>
+        <div className="app-card-actions"><Button variant="outline" onClick={() => void open(app.id)}>Edit app</Button>
+          {app.live && <a href={`/apps/${app.slug}/`}>Open live app <ArrowUpRight size={15} /></a>}</div>
+      </Card>)}</div>
+    </section>
   </section>
 }

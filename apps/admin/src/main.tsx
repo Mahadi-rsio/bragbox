@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { Component, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowUpRight, Blocks, Check, Database, LayoutDashboard, LogOut, Plug, Settings } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, Blocks, Check, Database, LayoutDashboard, LogOut, Moon, PanelsTopLeft, Plug, Settings, Sun } from 'lucide-react'
 import { type RemotePackage } from '../../../packages/sdk/src/index'
 import './studio.css'
 
@@ -172,23 +172,56 @@ function Studio({ data, refresh, logout }: { data: Dashboard; refresh: () => Pro
     try { await action() } catch (e) { setError((e as Error).message) }
     finally { setBusy(false) }
   }
-  const nav = [{ label: 'Dashboard', icon: LayoutDashboard }, { label: 'Apps', icon: LayoutDashboard }, { label: 'Plugin Store', icon: Plug }, { label: 'Database', icon: Database }, { label: 'Settings', icon: Settings }]
-  return <div className="shell"><aside className="sidebar"><Brand /><div className="site-switch"><span>{site.name[0]?.toUpperCase()}</span><div>{site.name}<small>Website workspace</small></div></div>
-    <nav>{nav.map(({ label, icon: Icon }) => <button aria-current={tab === label ? 'page' : undefined} key={label} onClick={() => { setTab(label); setError('') }}><Icon size={17} />{label}</button>)}</nav>
-    <div className="sidebar-footer"><button onClick={() => setDark(!dark)}>{dark ? 'Light mode' : 'Dark mode'}</button><button disabled={busy} onClick={() => void run(logout)}><LogOut size={16} /> Sign out</button></div></aside>
-    <main className="workspace"><header className="workspace-top"><span>Workspace <span className="muted">/</span> {tab}</span><a href="/" target="_blank" rel="noreferrer">Visit site <ArrowUpRight size={16} /></a></header>
-    <div className="workspace-inner"><div className="page-heading"><div><h1>{tab === 'Dashboard' ? 'Overview' : tab}</h1><p>{tab === 'Dashboard' ? 'Build and publish applications from Studio.' : tab === 'Settings' ? 'Manage your website identity and appearance.' : tab === 'Plugin Store' ? 'Install and manage bundled extensions.' : tab === 'Database' ? 'Manage the PostgreSQL connection used by plugins.' : `Manage and publish your ${tab.toLowerCase()}.`}</p></div>
-    </div>
+  const nav = [
+    { label: 'Dashboard', short: 'Home', icon: LayoutDashboard, description: 'Build and publish applications from Studio.' },
+    { label: 'Apps', short: 'Apps', icon: PanelsTopLeft, description: 'Design, manage, and publish your applications.' },
+    { label: 'Plugin Store', short: 'Plugins', icon: Plug, description: 'Install and manage extensions.' },
+    { label: 'Database', short: 'Database', icon: Database, description: 'Manage the PostgreSQL connection for apps and plugins.' },
+    { label: 'Settings', short: 'Settings', icon: Settings, description: 'Manage your website identity and appearance.' }
+  ]
+  function navigate(label: string) {
+    setTab(label)
+    setError('')
+    window.scrollTo(0, 0)
+  }
+  return <div className="shell">
+    <aside className="sidebar">
+      <Brand />
+      <div className="site-switch"><span aria-hidden="true">{site.name[0]?.toUpperCase()}</span><div>{site.name}<small>Website workspace</small></div></div>
+      <nav aria-label="Studio navigation">{nav.map(({ label, short, icon: Icon }) =>
+        <button aria-label={label} aria-current={tab === label ? 'page' : undefined} key={label} onClick={() => navigate(label)}>
+          <Icon size={19} aria-hidden="true" /><span className="nav-label">{label}</span><span className="nav-short">{short}</span>
+        </button>)}</nav>
+    </aside>
+    <main className="workspace">
+      <header className="workspace-top">
+        <div className="workspace-location"><span className="mobile-brand"><Brand /></span><span className="workspace-crumb">Workspace <span className="muted">/</span> {tab}</span></div>
+        <div className="workspace-controls">
+          <a href="/" target="_blank" rel="noreferrer" aria-label="Visit site"><span>Visit site</span><ArrowUpRight size={18} /></a>
+          <button aria-label={dark ? 'Light mode' : 'Dark mode'} title={dark ? 'Light mode' : 'Dark mode'} onClick={() => setDark(!dark)}>{dark ? <Sun size={18} /> : <Moon size={18} />}</button>
+          <button aria-label="Sign out" title="Sign out" disabled={busy} onClick={() => void run(logout)}><LogOut size={18} /></button>
+        </div>
+      </header>
+      <div className="workspace-inner">
+        <div className="page-heading"><div><h1>{tab === 'Dashboard' ? 'Overview' : tab}</h1><p>{nav.find(item => item.label === tab)?.description}</p></div></div>
     {error && <p className="error" role="alert">{error}</p>}
     {tab === 'Apps' ? <Suspense fallback={<p>Loading Apps…</p>}><ApplicationWorkspace activePlugins={data.activePlugins} remotePackages={data.remotePackages} /></Suspense> : tab === 'Plugin Store' ? <PluginStore refresh={refresh} /> : tab === 'Database' ? <DatabaseConnector /> : tab === 'Settings' ? <form className="card settings" onSubmit={e => {
       e.preventDefault(); const input = Object.fromEntries(new FormData(e.currentTarget))
       void run(async () => { await api('admin/site', 'PUT', input); await refresh() })
     }}><label>Website name<input name="name" required defaultValue={site.name} /></label><label>Description<textarea name="description" defaultValue={site.description} /></label>
     <label>Theme<select name="theme" defaultValue={site.theme}><option value="default">Default · Business</option><option value="minimal">Minimal · Editorial</option></select></label><button className="primary" disabled={busy}><Check size={16} /> Save settings</button></form> :
-    <section className="card extension-card"><Blocks size={22} /><h2>Application Builder</h2>
-      <p>Create a new app or edit and publish an existing one.</p>
-      <div><button className="primary" onClick={() => setTab('Apps')}>Open Apps</button></div>
-    </section>}
+    <div className="studio-overview">
+      <section className="studio-hero">
+        <div><h2>Build an app for {site.name}</h2><p>Arrange screens and blocks, connect your data, and publish from one workspace.</p>
+          <button onClick={() => navigate('Apps')}>Open Apps <ArrowRight size={18} /></button>
+        </div><PanelsTopLeft className="studio-hero-mark" aria-hidden="true" />
+      </section>
+      <div className="studio-shortcuts">
+        {nav.slice(2).map(({ label, icon: Icon, description }) =>
+          <button key={label} onClick={() => navigate(label)}><span className="shortcut-icon"><Icon size={21} /></span>
+            <span><strong>{label}</strong><small>{description}</small></span><ArrowRight size={17} aria-hidden="true" /></button>)}
+      </div>
+    </div>}
     </div></main></div>
 }
 
