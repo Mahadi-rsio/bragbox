@@ -30,7 +30,7 @@ fly deploy --remote-only --ha=false -a bragbox
 
 Fly creates the volume on first deployment. Keep the app at one Machine while it uses SQLite. For first-run setup, open `https://bragbox.fly.dev/admin` and enter the value of `nova_bootstrap_key` from your shell.
 
-For one-click deployments from GitHub, create an app-scoped deploy token with `fly tokens create deploy -a bragbox` and store it as the repository Actions secret `FLY_API_TOKEN`. Set the repository Actions variable `FLY_APP_NAME` if you chose a different app name. Then open **Actions → Deploy to Fly.io → Run workflow**.
+For GitHub deployments, create an app-scoped deploy token with `fly tokens create deploy -a bragbox` and store it as the repository Actions secret `FLY_API_TOKEN`. Set the repository Actions variable `FLY_APP_NAME` if you chose a different app name. Pushes to `main` build and deploy the Docker image. You can also run **Actions → Deploy to Fly.io** manually. CI runs on pull requests or by manual dispatch.
 
 ## Marketplace hosting
 
