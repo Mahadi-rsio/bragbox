@@ -3,6 +3,7 @@ import { type Config, type Data, type SlotComponent } from '@puckeditor/core'
 import { availableBlocks, RenderBlock, type RemotePackage } from '../../../packages/sdk/src/index'
 import type { AppNode, Application, Collection, RecordRow, Scalar } from '../../../packages/sdk/src/application'
 import { Badge, Button, Card, Dialog, Input } from './app-ui'
+import { MediaPicker } from './MediaPicker'
 
 export type Runtime = {
   document: Application
@@ -70,6 +71,35 @@ function Navigation() {
     <Button asChild variant="outline" key={screen.path}><a href={`/apps/${runtime.slug}${screen.path}`}>{screen.title}</a></Button>
   ) ?? <span>App navigation</span>}</nav>
 }
+export function appScreenNodes(shared: AppNode[], screen: AppNode[]) {
+  return [...shared.filter(node => node.type !== 'Footer'), ...screen, ...shared.filter(node => node.type === 'Footer')]
+}
+
+function HeaderBlock({ brand, tagline, navigation }: { brand: string; tagline: string; navigation: string }) {
+  const runtime = useContext(RuntimeContext)
+  return <header className="app-header-block">
+    <div>
+      {runtime ? <a className="app-header-brand" href={`/apps/${runtime.slug}/`}>{binding(brand, runtime)}</a>
+        : <strong className="app-header-brand">{brand}</strong>}
+      {tagline && <p>{binding(tagline, runtime)}</p>}
+    </div>
+    {navigation === 'show' && <Navigation />}
+  </header>
+}
+
+function FooterBlock({ brand, note, linkLabel, linkUrl }: { brand: string; note: string; linkLabel: string; linkUrl: string }) {
+  const runtime = useContext(RuntimeContext)
+  let href: string | undefined
+  try {
+    const url = new URL(linkUrl)
+    if (['https:', 'http:', 'mailto:'].includes(url.protocol)) href = url.href
+  } catch { /* Empty or invalid links have no action. */ }
+  return <footer className="app-footer-block">
+    <div><strong>{binding(brand, runtime)}</strong>{note && <p>{binding(note, runtime)}</p>}</div>
+    {href && linkLabel && <a href={href}>{linkLabel}</a>}
+  </footer>
+}
+
 function Filter({ label, stateKey, query }: { label: string; stateKey: string; query: string }) {
   const runtime = useContext(RuntimeContext)
   const definition = runtime?.document.queries[query]
@@ -210,6 +240,13 @@ export function appConfig(active: string[], packages: RemotePackage[], documents
     Heading: { fields: { text: text('Text') }, defaultProps: { text: 'Heading' }, render: props => <BoundText text={props.text} heading /> },
     Text: { fields: { text: text('Text or binding') }, defaultProps: { text: 'Text' }, render: props => <BoundText text={props.text} /> },
     Badge: { fields: { text: text('Label') }, defaultProps: { text: 'Status' }, render: ({ text }) => <Badge>{text}</Badge> },
+    Header: { fields: { brand: text('Brand'), tagline: text('Tagline'), navigation: { type: 'radio', label: 'Screen links',
+      options: [{ label: 'Show', value: 'show' }, { label: 'Hide', value: 'hide' }] } },
+      defaultProps: { brand: 'Your brand', tagline: '', navigation: 'show' }, render: ({ brand, tagline, navigation }) =>
+        <HeaderBlock brand={brand} tagline={tagline} navigation={navigation} /> },
+    Footer: { fields: { brand: text('Brand'), note: text('Footer text'), linkLabel: text('Link label'), linkUrl: text('Link URL (HTTPS or mailto)') },
+      defaultProps: { brand: 'Your brand', note: 'Thanks for visiting.', linkLabel: '', linkUrl: '' }, render: ({ brand, note, linkLabel, linkUrl }) =>
+        <FooterBlock brand={brand} note={note} linkLabel={linkLabel} linkUrl={linkUrl} /> },
     Navigation: { render: Navigation },
     Button: { fields: { label: text('Label'), action: text('Action ID'), visibility: text('Visibility binding') },
       defaultProps: { label: 'Button', action: '', visibility: '' }, render: ({ label, action, visibility }) => <ActionButton label={label} action={action} visibility={visibility} /> },
@@ -241,7 +278,14 @@ export function appConfig(active: string[], packages: RemotePackage[], documents
     const type = `cms:${block.version}:${block.name}`
     components[type] = {
       label: block.label,
-      fields: Object.fromEntries(Object.entries(block.fields).map(([key, field]) => [key, { type: field.type === 'textarea' ? 'textarea' : 'text', label: field.label }])),
+      fields: Object.fromEntries(Object.entries(block.fields).map(([key, field]) => [key,
+        field.type === 'url' && ['src', 'portrait'].includes(key) ? {
+          type: 'custom', label: field.label,
+          render: ({ value, onChange, readOnly }: { value: string; onChange: (value: string) => void; readOnly?: boolean }) =>
+            <><label>{field.label}<Input value={value ?? ''} readOnly={readOnly}
+              onChange={event => onChange(event.target.value)} /></label>
+              {!readOnly && <MediaPicker select={onChange} />}</>
+        } : { type: field.type === 'textarea' ? 'textarea' : 'text', label: field.label }])),
       defaultProps: Object.fromEntries(Object.entries(block.fields).map(([key, field]) => [key, field.default ?? ''])),
       render: props => <RenderBlock definitions={[block]} block={{ id: props.id, type: block.name, version: block.version,
         props: Object.fromEntries(Object.keys(block.fields).map(key => [key, String(props[key] ?? '')])) }} />

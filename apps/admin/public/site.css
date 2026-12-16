@@ -33,3 +33,21 @@
 .site-grid>.wide{grid-column:1/-1}
 @container (max-width:700px){.site-grid{grid-template-columns:repeat(min(2,var(--columns)),minmax(0,1fr))}}
 @container (max-width:460px){.site-grid{grid-template-columns:minmax(0,1fr)}}
+
+.app-header-block, .app-footer-block {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: clamp(1rem, 3vw, 1.75rem);
+  border-radius: 1rem;
+  overflow-wrap: anywhere;
+}
+.app-header-block { background: #fff; color: #14213d; border: 1px solid #dbe4f2; box-shadow: 0 4px 14px #14213d0d; }
+.app-header-brand { color: inherit; font-size: clamp(1.2rem, 3vw, 1.55rem); font-weight: 800; letter-spacing: -.035em; }
+.app-header-block p, .app-footer-block p { margin: .3rem 0 0; line-height: 1.45; }
+.app-header-block p { color: #475569; }
+.app-footer-block { background: #17233c; color: #fff; }
+.app-footer-block p { color: #d6e0f0; }
+.app-footer-block a { color: #fff; text-decoration: underline; text-underline-offset: .25em; padding-block: .65rem; }

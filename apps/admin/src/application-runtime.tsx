@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Render } from '@puckeditor/core'
 import type { Application, RecordRow, Scalar } from '../../../packages/sdk/src/application'
 import type { RemotePackage } from '../../../packages/sdk/src/index'
-import { appConfig, RuntimeContext, toPuck, type Runtime } from './app-config'
+import { appConfig, appScreenNodes, RuntimeContext, toPuck, type Runtime } from './app-config'
 import { appRequest } from './app-request'
 import { Button, Card, Input } from './app-ui'
 import './application.css'
@@ -144,7 +144,7 @@ function Published({ slug, screenPath, data }: { slug: string; screenPath: strin
     </header>
     {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
     {pending && <p role="status">Working…</p>}
-    <main className="app-screen"><Render config={config} data={toPuck([...document.shared, ...screen.nodes])} /></main>
+    <main className="app-screen"><Render config={config} data={toPuck(appScreenNodes(document.shared, screen.nodes))} /></main>
   </RuntimeContext.Provider>
 }
 

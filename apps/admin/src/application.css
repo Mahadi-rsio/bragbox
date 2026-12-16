@@ -26,3 +26,25 @@
 .app-builder-canvas { min-height: 55vh; }
 .app-editor-panels { display: grid; grid-template-columns: repeat(auto-fit,minmax(240px,1fr)); gap: 12px; }
 .app-editor-panels textarea { font-family: monospace; min-height: 160px; width: 100%; }
+
+/* Give Puck the full workspace width while editing. */
+.shell:has(.app-editor) { grid-template-columns: minmax(0, 1fr); }
+.shell:has(.app-editor) > .sidebar,
+.workspace:has(.app-editor) > .workspace-top,
+.workspace-inner:has(.app-editor) > .page-heading { display: none; }
+.workspace-inner:has(.app-editor) { max-width: none; padding: clamp(10px, 2vw, 24px); }
+.app-editor { display: grid; gap: 12px; min-width: 0; }
+.app-editor > *, .app-new-screen, .app-new-screen label { min-width: 0; }
+.app-editor h2, .app-editor [role="status"] { overflow-wrap: anywhere; }
+.app-builder-canvas { min-height: 0; min-width: 0; border: 1px solid var(--line); border-radius: 12px; overflow: clip; }
+.app-builder-canvas > [inert] { padding: clamp(12px, 3vw, 24px); min-height: 45dvh; background: var(--app-background); color: var(--app-foreground); }
+.app-editor-panels { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+.app-new-screen summary { cursor: pointer; padding: 9px 0; }
+@media (min-width: 638px) and (max-width: 900px) {
+  .app-builder-canvas { --puck-user-sidebar-left-width: 160px; --puck-user-sidebar-right-width: 184px; }
+}
+@media (max-width: 637px) {
+  .app-editor button { min-height: 44px; }
+  .app-editor input, .app-editor select, .app-editor textarea { font-size: 16px; }
+  .app-builder-canvas { margin-inline: -10px; border-radius: 0; border-inline: 0; }
+}

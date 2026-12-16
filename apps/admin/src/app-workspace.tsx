@@ -3,7 +3,7 @@ import { Puck, Render, type Data } from '@puckeditor/core'
 import '@puckeditor/core/puck.css'
 import { applicationSchema, type Application } from '../../../packages/sdk/src/application'
 import type { RemotePackage } from '../../../packages/sdk/src/index'
-import { appConfig, fromPuck, RuntimeContext, toPuck } from './app-config'
+import { appConfig, appScreenNodes, fromPuck, RuntimeContext, toPuck } from './app-config'
 import { appRequest } from './app-request'
 import { ActionsPanel, DataPanel, StatePanel } from './app-panels'
 import { Button, Card, Input } from './app-ui'
@@ -127,7 +127,7 @@ function AppEditor({ entry, activePlugins, remotePackages, close }: Props & { en
   }
 
   const previewConfig = useMemo(() => appConfig(activePlugins, remotePackages, [document.shared, nodes]), [preview, screenPath, activePlugins, remotePackages])
-  return <section className="app-building">
+  return <section className="app-building app-editor">
     <div className="flex flex-wrap items-center gap-2">
       <Button variant="outline" onClick={() => { if (!dirty || confirm('Leave with unsaved changes?')) close() }}>Back to Apps</Button>
       <h2>{entry.title}</h2>
@@ -143,18 +143,18 @@ function AppEditor({ entry, activePlugins, remotePackages, close }: Props & { en
         {document.screens.map(screen => <option key={screen.path} value={screen.path}>{screen.title}</option>)}
         <option value="@shared">Shared layout</option>
       </select></label>
-      <form className="flex flex-wrap items-end gap-2" onSubmit={appendScreen}>
+      <details className="app-new-screen"><summary>New screen</summary><form className="flex flex-wrap items-end gap-2" onSubmit={appendScreen}>
         <label>New screen title<Input name="title" required maxLength={120} /></label>
         <label>Path<Input name="path" placeholder="/reports" required maxLength={160} /></label>
         <Button variant="outline">Add screen</Button>
-      </form>
+      </form></details>
     </div>
     <div className="app-builder-canvas">{preview ? <RuntimeContext.Provider value={{
       document, slug: entry.slug, readOnly: true, role: 'manager', recordId: '', members: [], user: { id: '', name: 'Preview' },
       state: Object.fromEntries(document.state.map(item => [item.key, item.initial])), set() {}, revision: 0,
       query: async () => ({ rows: [], more: false }), row: async () => ({ id: '', version: 1, values: {} }), action: async () => {}
-    }}><div inert><Render config={previewConfig} data={toPuck(screenPath === '@shared' ? nodes : [...document.shared, ...nodes])} /></div></RuntimeContext.Provider>
-      : <Puck key={`${screenPath}-${puckKey}`} config={config} data={initial} onChange={change} onPublish={data => {
+    }}><div inert><Render config={previewConfig} data={toPuck(screenPath === '@shared' ? nodes : appScreenNodes(document.shared, nodes))} /></div></RuntimeContext.Provider>
+      : <Puck height="clamp(390px, 72dvh, 880px)" key={`${screenPath}-${puckKey}`} config={config} data={initial} onChange={change} onPublish={data => {
         const next = fromPuck(data)
         const snapshot = screenPath === '@shared' ? { ...document, shared: next }
           : { ...document, screens: document.screens.map(screen => screen.path === screenPath ? { ...screen, nodes: next } : screen) }

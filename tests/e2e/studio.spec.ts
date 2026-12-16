@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
+import { availableBlocks, makeBlock } from '../../packages/sdk/src/index'
 
-test('set up Studio, create a page in the builder, and publish it', async ({ page }) => {
+test('set up Studio, verify legacy rendering, and publish apps', async ({ page }) => {
   await page.goto('/admin')
   await expect(page.getByRole('heading', { name: 'Set up your website' })).toBeVisible()
   await page.getByLabel('Setup key').fill('playwright-local-setup-key')
@@ -13,17 +14,8 @@ test('set up Studio, create a page in the builder, and publish it', async ({ pag
   await page.getByLabel('Password').fill('browser-test-password')
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
-  await page.getByRole('button', { name: 'Home', exact: false }).click()
-  await page.getByRole('button', { name: 'Edit Hero' }).click()
-  await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Our updated homepage')
-  await expect(page.locator('.canvas h1').getByText('Our updated homepage')).toBeVisible()
-  await page.getByRole('button', { name: 'Save draft' }).click()
-  await expect(page.locator('.toolbar').getByRole('status')).toHaveText('Draft saved')
-  await page.getByRole('button', { name: 'Studio' }).click()
-  await page.getByRole('button', { name: 'Home', exact: false }).click()
-  await page.getByRole('button', { name: 'Edit Hero' }).click()
-  await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue('Our updated homepage')
-  await page.getByRole('button', { name: 'Studio' }).click()
+  await expect(page.getByRole('button', { name: 'Pages', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Posts', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Plugin Store' }).click()
   const announcement = page.getByRole('article').filter({ hasText: 'Announcement Bar' })
   await announcement.getByRole('button', { name: 'Install', exact: true }).click()
@@ -72,41 +64,32 @@ test('set up Studio, create a page in the builder, and publish it', async ({ pag
     }
   }
   await page.getByRole('button', { name: 'Dashboard' }).click()
-  await page.getByRole('button', { name: 'New content' }).click()
-  await page.getByLabel('Title').fill('About our work')
-  await page.getByRole('button', { name: 'Create draft' }).click()
-  await page.getByLabel('Slug').fill('about')
-  await page.getByRole('button', { name: 'Paragraph', exact: true }).click()
-  await page.getByRole('textbox', { name: 'Content', exact: true }).fill('Made with good intentions.')
-  await page.getByRole('button', { name: 'Announcement Bar', exact: true }).click()
-  await page.getByRole('textbox', { name: 'Message' }).fill('New work is available.')
-  if (postgres) {
-    for (const name of ['Contact Form', 'Newsletter Signup', 'Feedback Collection']) {
-      await page.getByRole('button', { name, exact: true }).click()
-    }
+  const origin = new URL(page.url()).origin
+  const headers = { Origin: origin }
+  const createLegacy = await page.request.post('/api/admin/content', { headers, data: { title: 'About our work', kind: 'page' } })
+  expect(createLegacy.ok()).toBeTruthy()
+  const legacy = await createLegacy.json()
+  const dashboard = await (await page.request.get('/api/admin/dashboard')).json()
+  const definitions = availableBlocks(dashboard.activePlugins, dashboard.remotePackages)
+  const block = (label: string, props: Record<string, string> = {}) => {
+    const definition = definitions.find(item => item.label === label)!
+    const instance = makeBlock(definition.name, definitions)
+    return { ...instance, props: { ...instance.props, ...props } }
   }
-  if (signed) await page.getByRole('button', { name: 'Launch Waitlist', exact: true }).click()
-  await page.getByLabel('Page layout').selectOption('2')
-  await page.getByRole('button', { name: 'Undo' }).click()
-  await expect(page.getByLabel('Page layout')).toHaveValue('0')
-  await page.getByRole('button', { name: 'Redo' }).click()
-  await expect(page.getByLabel('Page layout')).toHaveValue('2')
-  await page.getByRole('button', { name: 'Image', exact: true }).click()
-  await page.getByText('Media library', { exact: true }).click()
-  await page.getByLabel('Upload image').setInputFiles({
-    name: 'Banner.png', mimeType: 'image/png', buffer: await page.screenshot()
+  const upload = await page.request.post('/api/admin/media?name=Banner.png', {
+    headers: { ...headers, 'Content-Type': 'application/octet-stream' }, data: await page.screenshot()
   })
-  await expect(page.getByLabel('Image URL')).toHaveValue(/^\/media\/.*banner.webp$/)
-  await expect(page.locator('.toolbar').getByRole('status')).toHaveText('Draft saved')
-  expect((await page.request.get('/about')).status()).toBe(404)
-  if (process.env.PLUGIN_REGISTRY_URL) {
-    await page.getByRole('button', { name: 'Content Panel', exact: true }).click()
-    await page.getByRole('textbox', { name: 'Panel heading' }).fill('Installed from R2')
-  }
-  await page.getByRole('button', { name: 'mobile', exact: true }).click()
-  await expect(page.locator('.canvas')).toHaveClass(/mobile/)
-  await page.getByRole('button', { name: 'Publish', exact: true }).click()
-  await expect(page.locator('.toolbar').getByRole('status')).toHaveText('Published')
+  expect(upload.ok()).toBeTruthy()
+  const blocks = [block('Paragraph', { text: 'Made with good intentions.' }),
+    block('Announcement Bar', { message: 'New work is available.' }), block('Image', { src: '/media/' + await upload.json() })]
+  if (postgres) blocks.push(...['Contact Form', 'Newsletter Signup', 'Feedback Collection'].map(name => block(name)))
+  if (signed) blocks.push(block('Launch Waitlist'))
+  if (process.env.PLUGIN_REGISTRY_URL) blocks.push(block('Content Panel', { heading: 'Installed from R2' }))
+  const published = await page.request.put(`/api/admin/content/${legacy.id}`, { headers, data: {
+    title: legacy.title, slug: 'about', action: 'publish', version: legacy.version,
+    document: { schemaVersion: 1, blocks, layout: { columns: 2, gap: 24 } }
+  } })
+  expect(published.ok()).toBeTruthy()
   await page.goto('/about')
   await expect(page.locator('.site-grid')).toHaveCSS('grid-template-columns', /px .*px/)
   await expect.poll(() => page.locator('.site-image').evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
@@ -167,6 +150,38 @@ test('set up Studio, create a page in the builder, and publish it', async ({ pag
     await page.getByRole('article').filter({ hasText: 'Launch Waitlist' }).getByRole('button', { name: 'Open inbox' }).click()
     await expect(page.getByRole('heading', { name: 'launch@example.test', exact: true })).toBeVisible()
   }
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.goto('/admin')
+  await page.getByRole('button', { name: 'Apps', exact: true }).click()
+  const appResponse = await page.request.post('/api/admin/apps', { headers, data: {
+    title: 'Mobile studio', slug: 'mobile-studio', template: 'blank'
+  } })
+  expect(appResponse.ok()).toBeTruthy()
+  const { id } = await appResponse.json()
+  const draft = await (await page.request.get(`/api/admin/apps/${id}`)).json()
+  const document = JSON.parse(draft.draft)
+  document.shared = [
+    { id: 'shared-header', type: 'Header', props: { brand: 'Mobile brand', tagline: 'Anywhere', navigation: 'show' } },
+    { id: 'shared-footer', type: 'Footer', props: { brand: 'Mobile brand', note: 'See you soon', linkLabel: 'Contact', linkUrl: 'mailto:hello@example.test' } }
+  ]
+  const saved = await page.request.put(`/api/admin/apps/${id}`, { headers, data: { version: draft.version, document, publish: false } })
+  expect(saved.ok()).toBeTruthy()
+  await page.getByRole('button', { name: 'Dashboard' }).click()
+  await page.getByRole('button', { name: 'Apps', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit app', exact: true }).click()
+  await page.getByLabel('Active screen').selectOption('@shared')
+  const canvas = page.frameLocator('.app-builder-canvas iframe')
+  await expect(canvas.getByText('Anywhere', { exact: true })).toBeVisible()
+  await canvas.getByText('Anywhere', { exact: true }).click()
+  await page.getByText('Fields', { exact: true }).click()
+  await page.getByRole('textbox', { name: 'Tagline' }).fill('Built on mobile')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  await page.getByRole('button', { name: 'Publish app', exact: true }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'App published' })).toBeVisible()
+  await page.goto('/apps/mobile-studio/')
+  await expect(page.locator('.app-header-block')).toContainText('Built on mobile')
+  await expect(page.locator('.app-footer-block').getByRole('link', { name: 'Contact' })).toHaveAttribute('href', 'mailto:hello@example.test')
+  await page.setViewportSize({ width: 1280, height: 800 })
   if (postgres) {
     await page.goto('/admin')
     await page.getByRole('button', { name: 'Apps', exact: true }).click()

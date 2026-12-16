@@ -2,9 +2,12 @@
 
 In Studio, open **Apps** and create a **Task manager** or **Blank** app. The task template includes shared navigation, a task list, a detail screen, and a create screen. Published apps run at `/apps/<slug>/`.
 
+Studio uses Apps as its visual editor. Existing pages and posts are listed in Overview and keep their public URLs. New visual projects use the Apps workspace.
+
 ## Design and connect the app
 
 - Arrange components in Puck. Use **Shared layout** for navigation or other blocks that belong on every screen. The app document holds stable block IDs and nested slots. Puck edits a projection of this document.
+- Add **Header** and **Footer** under **Shared layout** for consistent branding across screens. The Header can display screen links. A top-level shared Footer appears after each screen and can include a contact or website link.
 - Use **State** for screen, app session, or URL variables. In supported text and visibility fields, use bindings such as `{{state.status}}`, `{{user.name}}`, `{{route.id}}`, and `{{role.manager}}`. A button with a visibility binding is hidden when its value is empty, false, or zero.
 - Use **Data** to define collections, typed fields, filters, and sorting. Connect a Collection List to a query ID. Set its columns with a comma-separated list of field keys. Connect a Form to a collection and an action ID.
 - Use **Actions** to add ordered steps and success or error branches. Set a Button’s action ID to bind it to a flow. The server resolves database operations by action ID and step index from the published revision. Advanced JSON controls allow direct editing of the same settings.
