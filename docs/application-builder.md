@@ -2,7 +2,7 @@
 
 In Studio, open **Apps** and create a **Task manager** or **Blank** app. The task template includes shared navigation, a task list, a detail screen, and a create screen. Published apps run at `/apps/<slug>/`.
 
-Studio uses Apps as its visual editor. Existing pages and posts are listed in Overview and keep their public URLs. New visual projects use the Apps workspace.
+Studio uses Apps as its visual editor. The homepage shows the site name and description. Legacy page and blog URLs return 404.
 
 ## Design and connect the app
 

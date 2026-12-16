@@ -1,14 +1,12 @@
 import { lazy, Suspense } from 'react'
 import { Component, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowUpRight, Blocks, Check, Database, FileText, LayoutDashboard, LogOut, Plug, Settings } from 'lucide-react'
+import { ArrowUpRight, Blocks, Check, Database, LayoutDashboard, LogOut, Plug, Settings } from 'lucide-react'
 import { type RemotePackage } from '../../../packages/sdk/src/index'
-import type { Content } from '../../../packages/database/src/index'
 import './studio.css'
 
 type Site = { name: string; description: string; theme: string }
-type Entry = Pick<Content, 'id' | 'title' | 'kind' | 'slug' | 'updated' | 'liveSlug'>
-type Dashboard = { entries: Entry[]; site: Site; activePlugins: string[]; remotePackages: RemotePackage[] }
+type Dashboard = { site: Site; activePlugins: string[]; remotePackages: RemotePackage[] }
 
 async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch('/api/' + path, {
@@ -34,7 +32,7 @@ function EntryGate({ setup, done }: { setup: boolean; done: () => void }) {
     setError('')
     try {
       if (setup && !ready) {
-        await api('install', 'POST', { ...data, demo: data.demo === 'on' })
+        await api('install', 'POST', data)
         setReady(true)
       } else {
         await api('auth/sign-in/email', 'POST', data)
@@ -51,8 +49,7 @@ function EntryGate({ setup, done }: { setup: boolean; done: () => void }) {
     {setup && !ready && <><label>Setup key<input name="token" type="password" autoComplete="off" required /></label>
       <label>Website name<input name="name" placeholder="My website" maxLength={120} required /></label>
       <label>Description<textarea name="description" maxLength={500} rows={2} /></label>
-      <label>Theme<select name="theme"><option value="default">Default · Business</option><option value="minimal">Minimal · Editorial</option></select></label>
-      <label className="check"><input type="checkbox" name="demo" defaultChecked /> Import a starter homepage</label></>}
+      <label>Theme<select name="theme"><option value="default">Default · Business</option><option value="minimal">Minimal · Editorial</option></select></label></>}
     <label>Email<input name="email" type="email" autoComplete="username" required /></label>
     <label>Password<input name="password" type="password" autoComplete={setup && !ready ? 'new-password' : 'current-password'} minLength={setup && !ready ? 12 : undefined} required /></label>
     {error && <p role="alert" className="error">{error}</p>}
@@ -65,11 +62,11 @@ type Submission = { id: string; name?: string; email?: string; message?: string;
 type PluginAction = 'install' | 'enable' | 'disable' | 'uninstall'
 
 function PluginStore({ refresh }: { refresh: () => Promise<void> }) {
+  const [search, setSearch] = useState('')
   const [plugins, setPlugins] = useState<Plugin[]>([])
   const [inbox, setInbox] = useState<{ plugin: Plugin; submissions: Submission[] } | null>(null)
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
-  const [search, setSearch] = useState('')
   async function load() { setPlugins(await api<Plugin[]>('admin/plugins')) }
   async function run(action: () => Promise<void>) {
     setBusy(true)
@@ -164,16 +161,11 @@ const ApplicationRuntime = lazy(() => import('./application-runtime'))
 
 function Studio({ data, refresh, logout }: { data: Dashboard; refresh: () => Promise<void>; logout: () => Promise<void> }) {
   const [tab, setTab] = useState('Dashboard')
-  const [search, setSearch] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [dark, setDark] = useState(() => localStorage.getItem('nova-dark') === '1')
   useEffect(() => { document.documentElement.dataset.mode = dark ? 'dark' : 'light'; localStorage.setItem('nova-dark', dark ? '1' : '0') }, [dark])
-  const { entries, site } = data
-  const pages = entries.filter(item => item.kind === 'page' && item.liveSlug)
-  const posts = entries.filter(item => item.kind === 'post' && item.liveSlug)
-  const drafts = entries.filter(item => !item.liveSlug)
-  const shown = entries.filter(item => `${item.title} ${item.slug}`.toLowerCase().includes(search.toLowerCase()))
+  const { site } = data
   async function run(action: () => Promise<void>) {
     setError('')
     setBusy(true)
@@ -182,26 +174,21 @@ function Studio({ data, refresh, logout }: { data: Dashboard; refresh: () => Pro
   }
   const nav = [{ label: 'Dashboard', icon: LayoutDashboard }, { label: 'Apps', icon: LayoutDashboard }, { label: 'Plugin Store', icon: Plug }, { label: 'Database', icon: Database }, { label: 'Settings', icon: Settings }]
   return <div className="shell"><aside className="sidebar"><Brand /><div className="site-switch"><span>{site.name[0]?.toUpperCase()}</span><div>{site.name}<small>Website workspace</small></div></div>
-    <nav>{nav.map(({ label, icon: Icon }) => <button aria-current={tab === label ? 'page' : undefined} key={label} onClick={() => { setTab(label); setSearch(''); setError('') }}><Icon size={17} />{label}</button>)}</nav>
+    <nav>{nav.map(({ label, icon: Icon }) => <button aria-current={tab === label ? 'page' : undefined} key={label} onClick={() => { setTab(label); setError('') }}><Icon size={17} />{label}</button>)}</nav>
     <div className="sidebar-footer"><button onClick={() => setDark(!dark)}>{dark ? 'Light mode' : 'Dark mode'}</button><button disabled={busy} onClick={() => void run(logout)}><LogOut size={16} /> Sign out</button></div></aside>
     <main className="workspace"><header className="workspace-top"><span>Workspace <span className="muted">/</span> {tab}</span><a href="/" target="_blank" rel="noreferrer">Visit site <ArrowUpRight size={16} /></a></header>
-    <div className="workspace-inner"><div className="page-heading"><div><h1>{tab === 'Dashboard' ? 'Overview' : tab}</h1><p>{tab === 'Dashboard' ? 'See what’s published and pick up where you left off.' : tab === 'Settings' ? 'Manage your website identity and appearance.' : tab === 'Plugin Store' ? 'Install and manage bundled extensions.' : tab === 'Database' ? 'Manage the PostgreSQL connection used by plugins.' : `Manage and publish your ${tab.toLowerCase()}.`}</p></div>
+    <div className="workspace-inner"><div className="page-heading"><div><h1>{tab === 'Dashboard' ? 'Overview' : tab}</h1><p>{tab === 'Dashboard' ? 'Build and publish applications from Studio.' : tab === 'Settings' ? 'Manage your website identity and appearance.' : tab === 'Plugin Store' ? 'Install and manage bundled extensions.' : tab === 'Database' ? 'Manage the PostgreSQL connection used by plugins.' : `Manage and publish your ${tab.toLowerCase()}.`}</p></div>
     </div>
     {error && <p className="error" role="alert">{error}</p>}
     {tab === 'Apps' ? <Suspense fallback={<p>Loading Apps…</p>}><ApplicationWorkspace activePlugins={data.activePlugins} remotePackages={data.remotePackages} /></Suspense> : tab === 'Plugin Store' ? <PluginStore refresh={refresh} /> : tab === 'Database' ? <DatabaseConnector /> : tab === 'Settings' ? <form className="card settings" onSubmit={e => {
       e.preventDefault(); const input = Object.fromEntries(new FormData(e.currentTarget))
       void run(async () => { await api('admin/site', 'PUT', input); await refresh() })
     }}><label>Website name<input name="name" required defaultValue={site.name} /></label><label>Description<textarea name="description" defaultValue={site.description} /></label>
-    <label>Theme<select name="theme" defaultValue={site.theme}><option value="default">Default · Business</option><option value="minimal">Minimal · Editorial</option></select></label><button className="primary" disabled={busy}><Check size={16} /> Save settings</button></form> : <>
-    {tab === 'Dashboard' && <div className="metrics">{[['Published pages', pages.length], ['Published posts', posts.length], ['Unpublished entries', drafts.length]].map(([label, value]) =>
-      <article className="card metric" key={label}><FileText size={19} /><p>{label}</p><strong>{value}</strong></article>)}</div>}
-    <section className="card content-list"><div className="list-header"><h2>Existing pages and posts</h2>
-      <input aria-label="Search content" placeholder="Search content…" value={search} onChange={e => setSearch(e.target.value)} /></div>
-      {shown.length ? <ul>{shown.map(item => <li key={item.id}><div className="entry-row">
-        <span className="entry-icon"><FileText size={17} /></span><span className="entry-title"><strong>{item.title}</strong><small>{item.kind} · {new Date(item.updated).toLocaleDateString()}</small></span>
-        <span className={`badge ${item.liveSlug ? 'live' : ''}`}>{item.liveSlug ? 'Published' : 'Draft'}</span></div></li>)}</ul> :
-        <div className="empty"><FileText size={27} /><p>{search ? 'No content matches your search.' : 'No existing pages or posts. Open Apps to build something new.'}</p></div>}
-    </section></>}
+    <label>Theme<select name="theme" defaultValue={site.theme}><option value="default">Default · Business</option><option value="minimal">Minimal · Editorial</option></select></label><button className="primary" disabled={busy}><Check size={16} /> Save settings</button></form> :
+    <section className="card extension-card"><Blocks size={22} /><h2>Application Builder</h2>
+      <p>Create a new app or edit and publish an existing one.</p>
+      <div><button className="primary" onClick={() => setTab('Apps')}>Open Apps</button></div>
+    </section>}
     </div></main></div>
 }
 

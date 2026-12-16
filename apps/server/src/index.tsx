@@ -19,7 +19,7 @@ import { visitorPluginIds, visitorStorage } from '../../../plugins/visitor-forms
 import { contactStorage } from '../../../plugins/contact-form/server'
 import { loadServerPlugin, migrateServerPlugin, installedEnvelope } from './server-plugin'
 import { downloadPlugin, registryCatalog, registryConfigured } from './plugin-registry'
-import { coreReleaseId, remotePluginId, type RemotePackage, availableBlocks, documentSchema, makeBlock, pluginCatalog, Layout, RenderBlock } from '../../../packages/sdk/src/index'
+import { coreReleaseId, remotePluginId, type RemotePackage, documentSchema, pluginCatalog } from '../../../packages/sdk/src/index'
 
 const port = Number(process.env.PORT ?? 3000)
 const flyApp = process.env.FLY_APP_NAME
@@ -41,7 +41,7 @@ const themes = z.enum(['default', 'minimal'])
 const installationInput = z.object({
   token: z.string().max(256), name: z.string().trim().min(1).max(120),
   description: z.string().max(500), email: z.email(), password: z.string().min(12).max(128),
-  theme: themes, demo: z.boolean()
+  theme: themes
 })
 const draftInput = z.object({
   title: z.string().trim().min(1).max(180),
@@ -135,7 +135,6 @@ app.post('/api/install', async c => {
   const owner = randomUUID()
   const password = await hashPassword(data.password)
   const timestamp = type === 'sqlite' ? now() : new Date()
-  const definitions = data.demo ? availableBlocks([], await activePackages()) : undefined
   try {
     await db.transaction().execute(async tx => {
       await tx.insertInto('installation').values({ id: 'site' }).execute()
@@ -144,10 +143,6 @@ app.post('/api/install', async c => {
       await tx.insertInto('account').values({ id: randomUUID(), accountId: owner, providerId: 'credential',
         userId: owner, password, createdAt: timestamp, updatedAt: timestamp }).execute()
       await tx.insertInto('site').values({ id: 'site', name: data.name, description: data.description, theme: data.theme, owner }).execute()
-      if (data.demo) {
-        const doc = JSON.stringify({ schemaVersion: 1, blocks: [makeBlock('core/hero', definitions), makeBlock('core/paragraph', definitions)] })
-        await tx.insertInto('content').values({ id: randomUUID(), kind: 'page', title: 'Home', slug: 'home', blocks: doc, version: 1, updated: now(), liveSlug: 'home', liveTitle: 'Home', liveBlocks: doc }).execute()
-      }
     })
   } catch (error) {
     if (conflict(error)) return c.json({ error: 'Installation is already claimed.' }, 409)
@@ -199,9 +194,8 @@ app.route('/', applications({
   }
 }))
 app.get('/api/admin/dashboard', async c => {
-  const entries = await db.selectFrom('content').select(['id', 'kind', 'title', 'slug', 'updated', 'liveSlug']).orderBy('updated', 'desc').execute()
   const site = await siteSettings()
-  return c.json({ entries, activePlugins: await enabledPlugins(), remotePackages: await activePackages(), site: { name: site?.name, description: site?.description, theme: site?.theme } })
+  return c.json({ activePlugins: await enabledPlugins(), remotePackages: await activePackages(), site: { name: site?.name, description: site?.description, theme: site?.theme } })
 })
 app.get('/api/admin/plugins', async c => {
   const installed = await db.selectFrom('plugin').selectAll().execute()
@@ -426,36 +420,16 @@ app.get('/admin/*', async c => c.html(await readFile('dist/admin/index.html', 'u
 app.get('/apps/:slug/*', async c => c.html(await readFile('dist/admin/index.html', 'utf8')))
 app.get('/healthz', async c => { await siteSettings(); return c.json({ status: 'ok' }) })
 
-app.get('*', async c => {
-  if (c.req.path.startsWith('/api/')) return c.notFound()
+app.get('/', async c => {
   const site = await siteSettings()
   if (!site) return c.redirect('/admin')
-  const path = c.req.path
-  const archive = path === '/blog'
-  const isPost = path.startsWith('/blog/')
-  const slug = path === '/' ? 'home' : path.slice(isPost ? 6 : 1)
-  const entry = archive ? undefined : await db.selectFrom('content').select(['liveTitle', 'liveBlocks'])
-    .where('kind', '=', isPost ? 'post' : 'page').where('liveSlug', '=', slug).executeTakeFirst()
-  const links = await db.selectFrom('content').select(['liveTitle', 'liveSlug']).where('kind', '=', archive ? 'post' : 'page')
-    .where('liveSlug', 'is not', null).orderBy('liveTitle').limit(50).execute()
-  const missing = !archive && !entry && path !== '/'
-  const title = entry?.liveTitle ?? (archive ? 'Blog' : missing ? 'Page not found' : site.name)
-  const document = entry?.liveBlocks ? documentSchema.parse(JSON.parse(entry.liveBlocks)) : undefined
-  const definitions = document ? availableBlocks(await enabledPlugins(), await activePackages()) : undefined
-  const stream = await renderToReadableStream(<html lang="en"><head><meta charSet="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{title + " · " + site.name}</title><meta name="description" content={site.description} />
-    <link rel="canonical" href={new URL(baseURL.origin + path).href} /><link rel="stylesheet" href="/site.css" /></head>
-    <body className={`site ${site.theme}`}><header><a href="/">{site.name}</a><nav><a href="/blog">Blog</a>
-      {!archive && links.filter(link => link.liveSlug !== 'home' && link.liveSlug !== 'blog').slice(0, 6).map(link => <a key={link.liveSlug} href={`/${link.liveSlug}`}>{link.liveTitle}</a>)}</nav></header>
-      <main>{document ? <>{!document.blocks.some(block => block.type === 'core/hero') && <h1>{title}</h1>}<Layout document={document}>{document.blocks.map(block => {
-        const content = <RenderBlock key={block.id} block={block} definitions={definitions} />
-        if (!document.layout) return content
-        if (!definitions?.some(item => item.name === block.type && item.version === block.version)) return null
-        return <div key={block.id} className={block.wide ? "wide" : undefined}>{content}</div>
-      })}</Layout></>
-        : <><h1>{title}</h1>{archive ? <ul>{links.map(link => <li key={link.liveSlug}><a href={`/blog/${link.liveSlug}`}>{link.liveTitle}</a></li>)}</ul> : <p>{missing ? 'Check the address or return to the homepage.' : site.description}</p>}</>}</main>
-      <footer>{site.name}</footer></body></html>, { signal: AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(5000)]) })
-  return new Response(stream, { status: missing ? 404 : 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+  const stream = await renderToReadableStream(<html lang="en"><head><meta charSet="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{site.name}</title><meta name="description" content={site.description} />
+    <link rel="canonical" href={baseURL.origin + '/'} /><link rel="stylesheet" href="/site.css" /></head>
+    <body className={`site ${site.theme}`}><main><h1>{site.name}</h1><p>{site.description}</p></main></body>
+  </html>, { signal: AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(5000)]) })
+  return new Response(stream, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
 })
 await syncBundledPackages().catch(() => console.warn('R2 block catalog is unavailable. Using saved definitions.'))
 serve({ fetch: app.fetch, port, hostname: '0.0.0.0' })

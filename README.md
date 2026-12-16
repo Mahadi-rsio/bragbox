@@ -1,13 +1,13 @@
 # NovaCMS
 
-NovaCMS is a self-hosted content management system for building pages and posts in a browser. Studio is a React application. Hono streams the public site as HTML using the same block components as the editor. Public pages need no application JavaScript.
+NovaCMS is a self-hosted visual application builder. Create and publish applications in the React Studio. Published apps run at `/apps/<slug>/`.
 
 ## Run with Docker Compose
 
 1. Copy `.env.example` to `.env`. Generate two independent secrets with `openssl rand -hex 32` and set `BETTER_AUTH_SECRET` and `BOOTSTRAP_SECRET`.
 2. Run `docker compose up --build -d`.
 3. Open `http://localhost:8080/admin`. Enter the bootstrap key, name the site, choose a theme, and create your administrator account.
-4. Sign in, open **Pages** or **Posts**, and choose **New content**. Add blocks, edit their fields, and publish. Use the page's live link to check the result.
+4. Sign in, open **Apps**, and create a **Blank** or **Task manager** app. Add blocks, edit their fields, and choose **Publish app**.
 
 The default installation uses SQLite in the `content` volume. For an existing PostgreSQL 17 or MySQL 8.4 server, provision an empty database and set `DATABASE_URL` to a `postgres://` or `mysql://` connection URL before starting. The database user must be able to create and alter tables. NovaCMS and Better Auth run their migrations on startup. Encode reserved characters in URL credentials and enable TLS for remote connections. For MySQL with a private CA, set `MYSQL_TLS_CA_FILE` to the trusted CA file on the server. When using Compose, mount that file into the CMS container and pass its container path through the environment.
 
@@ -34,15 +34,11 @@ For one-click deployments from GitHub, create an app-scoped deploy token with `f
 
 ## Edit blocks and install plugins
 
-Open a page or post in Studio. Select **Edit** on an existing block, or add a block from the palette. Its fields open in the canvas and update the preview as you type. Save a draft to keep the changes private or publish to update the live site.
+Open an app in Studio to edit blocks, preview the draft, and publish it. See [the App Builder guide](docs/application-builder.md).
 
 Open **Plugin Store** to install Announcement Bar, Call to Action, Contact Form, Business Hours, Feature Cards, Testimonial, Newsletter Signup, or Feedback Collection. Each adds a block to the builder. Disabling or uninstalling an extension hides its blocks from the published site and keeps their saved values. Reinstall or enable it to show the blocks again. The catalog ships with NovaCMS.
 
-## Build responsive pages and manage images
-
-In the editor, choose **Page layout** for a grid of one to four columns. Adjust the gap or select a block and check **Span all columns**. The grid uses at most two columns below 701 px of content width and one below 461 px. Choose **Original flow** to return to the theme layout.
-
-Studio saves drafts after 1.8 seconds of inactivity. **Undo** and **Redo** keep up to 50 edits while the editor is open. Use Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z or the toolbar. Wait for **Draft saved** before leaving. Publishing remains manual.
+## Manage images
 
 Open **Media library** in an Image or Testimonial block to search and reuse uploads. Still JPEG, PNG and WebP files up to 8 MiB and 32 megapixels are converted to WebP with a maximum long edge of 2560 px. Uploaded images are public immediately, even in drafts. Back up the media directory alongside your database. The default is `data/media` on the application volume. Set `MEDIA_DIR` to change it.
 
@@ -50,9 +46,9 @@ Open **Media library** in an Image or Testimonial block to search and reuse uplo
 
 For plugins, open **Database** in Studio. Paste a PostgreSQL connection URL, choose **Test connection**, and then **Save connection**. For a remote database, use `sslmode=verify-full` with a trusted certificate. Neon URLs with `sslmode=require&channel_binding=require` can be pasted directly. NovaCMS verifies TLS and enables SCRAM channel binding when the server offers it. Studio encrypts the saved URL with a key derived from `BETTER_AUTH_SECRET`. Keep that secret stable and keep a secure backup of it with your database backups.
 
-In **Plugin Store**, install **Contact Form**. Installation runs its PostgreSQL migrations before enabling the plugin. The database role needs permission to create tables and indexes in the target database. Add the **Contact Form** block to a page and publish it. New messages appear under **Plugin Store → Contact Form → Open inbox**. Uninstalling the plugin preserves its tables and submissions.
+In **Plugin Store**, install **Contact Form**. Installation runs its PostgreSQL migrations before enabling the plugin. The database role needs permission to create tables and indexes in the target database. Add the **Contact Form** block to an app screen and publish the app. New messages appear under **Plugin Store → Contact Form → Open inbox**. Uninstalling the plugin preserves its tables and submissions.
 
-**Newsletter Signup** and **Feedback Collection** also require this PostgreSQL connection and create their own tables during installation. Add their blocks to published pages. View unique opt-in addresses with **View subscribers** and anonymous responses with **Open inbox**. Newsletter Signup collects addresses for use with a mailing service.
+**Newsletter Signup** and **Feedback Collection** also require this PostgreSQL connection and create their own tables during installation. Add their blocks to published apps. View unique opt-in addresses with **View subscribers** and anonymous responses with **Open inbox**. Newsletter Signup collects addresses for use with a mailing service.
 
 The Studio connection is for plugin data. To choose PostgreSQL for the CMS itself, set `DATABASE_URL` on the server and use `pnpm db:check` before starting. A different CMS database opens the site stored there. Changing the URL does not migrate existing site content.
 

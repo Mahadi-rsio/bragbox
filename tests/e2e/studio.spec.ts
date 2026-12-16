@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { availableBlocks, makeBlock } from '../../packages/sdk/src/index'
 
-test('set up Studio, verify legacy rendering, and publish apps', async ({ page }) => {
+test('set up Studio, verify retired routes, and publish apps', async ({ page }) => {
   await page.goto('/admin')
   await expect(page.getByRole('heading', { name: 'Set up your website' })).toBeVisible()
   await page.getByLabel('Setup key').fill('playwright-local-setup-key')
@@ -90,13 +90,23 @@ test('set up Studio, verify legacy rendering, and publish apps', async ({ page }
     document: { schemaVersion: 1, blocks, layout: { columns: 2, gap: 24 } }
   } })
   expect(published.ok()).toBeTruthy()
-  await page.goto('/about')
-  await expect(page.locator('.site-grid')).toHaveCSS('grid-template-columns', /px .*px/)
+  expect((await page.request.get('/about')).status()).toBe(404)
+  expect((await page.request.get('/blog')).status()).toBe(404)
+  const extensionApp = await page.request.post('/api/admin/apps', { headers, data: {
+    title: 'Extension test', slug: 'extensions-test', template: 'blank'
+  } })
+  expect(extensionApp.ok()).toBeTruthy()
+  const extensionId = (await extensionApp.json()).id
+  const fixture = await (await page.request.get(`/api/admin/apps/${extensionId}`)).json()
+  const extensionDocument = JSON.parse(fixture.draft)
+  extensionDocument.screens[0].nodes = blocks.map(block => ({
+    id: block.id, type: `cms:${block.version}:${block.type}`, props: block.props
+  }))
+  expect((await page.request.put(`/api/admin/apps/${extensionId}`, { headers, data: {
+    version: fixture.version, document: extensionDocument, publish: true
+  } })).ok()).toBeTruthy()
+  await page.goto('/apps/extensions-test/')
   await expect.poll(() => page.locator('.site-image').evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
-  await page.setViewportSize({ width: 390, height: 800 })
-  await expect(page.locator('.site-grid')).toHaveCSS('grid-template-columns', /^[0-9.]+px$/)
-  await page.setViewportSize({ width: 1280, height: 800 })
-  await expect(page.getByRole('heading', { name: 'About our work' })).toBeVisible()
   await expect(page.getByText('Made with good intentions.')).toBeVisible()
   await expect(page.getByText('New work is available.')).toBeVisible()
   if (process.env.PLUGIN_REGISTRY_URL) {
@@ -113,14 +123,14 @@ test('set up Studio, verify legacy rendering, and publish apps', async ({ page }
     await page.getByRole('article').filter({ hasText: 'Contact Form' }).getByRole('button', { name: 'Open inbox' }).click()
     await expect(page.getByText('A message saved in PostgreSQL.')).toBeVisible()
     for (const email of ['subscriber@example.test', 'SUBSCRIBER@example.test']) {
-      await page.goto('/about')
+      await page.goto('/apps/extensions-test/')
       const signup = page.locator('form[action="/api/newsletter-signup/submit"]')
       await signup.getByLabel('Email').fill(email)
       await signup.getByRole('checkbox').check()
       await signup.getByRole('button', { name: 'Subscribe' }).click()
       await expect(page.getByRole('heading', { name: 'Thanks for signing up' })).toBeVisible()
     }
-    await page.goto('/about')
+    await page.goto('/apps/extensions-test/')
     const feedback = page.locator('form[action="/api/feedback-collection/submit"]')
     await feedback.getByRole('combobox').selectOption('4')
     await feedback.getByLabel('Comment (optional)', { exact: true }).fill('The site was easy to use.')
@@ -135,7 +145,7 @@ test('set up Studio, verify legacy rendering, and publish apps', async ({ page }
     await expect(page.getByText('The site was easy to use.')).toBeVisible()
   }
   if (signed) {
-    await page.goto('/about')
+    await page.goto('/apps/extensions-test/')
     const waitlist = page.locator('form[action="/api/extensions/r2-launch-waitlist/submit"]')
     await waitlist.getByLabel('Email').fill('launch@example.test')
     await waitlist.getByRole('button', { name: 'Join the waitlist' }).click()
@@ -168,7 +178,7 @@ test('set up Studio, verify legacy rendering, and publish apps', async ({ page }
   expect(saved.ok()).toBeTruthy()
   await page.getByRole('button', { name: 'Dashboard' }).click()
   await page.getByRole('button', { name: 'Apps', exact: true }).click()
-  await page.getByRole('button', { name: 'Edit app', exact: true }).click()
+  await page.locator('[data-slot=card]').filter({ has: page.getByRole('heading', { name: 'Mobile studio', exact: true }) }).getByRole('button', { name: 'Edit app', exact: true }).click()
   await page.getByLabel('Active screen').selectOption('@shared')
   const canvas = page.frameLocator('.app-builder-canvas iframe')
   await expect(canvas.getByText('Anywhere', { exact: true })).toBeVisible()
