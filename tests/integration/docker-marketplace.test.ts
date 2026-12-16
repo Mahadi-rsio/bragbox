@@ -122,8 +122,10 @@ test('a standalone Studio installs trusted code, publishes a form, and retains s
     expect(await (await request('/api/apps/contact')).json()).toEqual({ error: 'Sign in to this app.' })
     const updated = await (await request('/api/admin/apps/' + id, 'GET', undefined, true)).json() as { version: number }
     document.shared = []
+    delete document.visibility
     expect((await request('/api/admin/apps/' + id, 'PUT', { version: updated.version, publish: true, document }, true)).status).toBe(200)
     expect(await (await request('/api/apps/contact')).json()).toMatchObject({ user: null, role: 'guest', members: [] })
+    expect((await request('/api/apps/contact?signin=1')).status).toBe(401)
     expect((await request('/api/apps/contact/query/private')).status).toBe(401)
     expect(await (await request('/forms/contact/contact-node')).text()).toContain('Send message')
     const { token } = await (await request(form)).json() as { token: string }

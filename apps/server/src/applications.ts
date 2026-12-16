@@ -242,18 +242,18 @@ export function applications(ctx: Context) {
   })
   router.get('/api/apps/:slug', async c => {
     const current = await access(c.req.param('slug'), c.req.raw.headers)
-    if (current.error === 401) {
+    if (current.error === 401 || current.error === 403) {
       const app = await bySlug(c.req.param('slug'))
       if (!app?.live) return c.notFound()
       const document = applicationSchema.parse(JSON.parse(app.live))
       const block = authBlock(document)
       const blocks = await ctx.blocks()
-      if (block) {
+      if (block && current.error === 401) {
         const installed = blocks.marketplaceBlocks.some(pack => releasePath(pack) === simpleAuthRelease)
         return c.json({ error: 'Sign in to this app.',
           ...(installed && { signIn: simpleAuthSettings.parse(block.props) }) }, 401)
       }
-      if (document.visibility === 'public' && !c.req.query('signin')) {
+      if (!block && document.visibility !== 'members' && !c.req.query('signin')) {
         return c.json({ title: app.title, document, user: null, role: 'guest', members: [], ...blocks })
       }
     }
