@@ -1,3 +1,4 @@
+import { blueprintCatalog, blueprintIssues, parseBlueprintValues } from '../../../packages/sdk/src/blueprint'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { hashPassword } from 'better-auth/crypto'
 import { Hono } from 'hono'
@@ -8,7 +9,7 @@ import type { Database } from '../../../packages/database/src/index'
 import { postgresDatabase } from '../../../packages/database/src/postgres'
 import type { D1Database } from '@cloudflare/workers-types'
 import { applicationSchema, taskTemplate, type Application, type Collection, type Scalar } from '../../../packages/sdk/src/application'
-import { releasePath, type BlockRelease } from '../../../packages/sdk/src/marketplace'
+import { releasePath, type BlockRelease, type BlueprintIntegration } from '../../../packages/sdk/src/marketplace'
 import { simpleAuthBlock, simpleAuthRelease, simpleAuthSettings } from '../../../packages/sdk/src/simple-auth'
 
 type AppRows = {
@@ -23,7 +24,7 @@ type Context = {
   auth: (id: string, slug: string, request: Request) => Promise<Response>
   session: (id: string, slug: string, headers: Headers) => Promise<Session | undefined>
   connection: () => Promise<string | undefined>
-  blocks: () => Promise<{ marketplaceBlocks: BlockRelease[] }>
+  blocks: () => Promise<{ marketplaceBlocks: BlockRelease[]; blueprintIntegrations?: BlueprintIntegration[] }>
   marketplaceAction?: (release: string, operation: string, input: unknown) => Promise<unknown>
 }
 const role = z.enum(['manager', 'member'])
@@ -149,6 +150,14 @@ export function applications(ctx: Context) {
     }).parse(await c.req.json())
     const json = JSON.stringify(document)
     if (Buffer.byteLength(json) > 55_000) return c.json({ error: 'Application document exceeds 55 KB.' }, 413)
+    if (publish && document.screens.some(screen => screen.blueprint)) {
+      const { marketplaceBlocks, blueprintIntegrations } = await ctx.blocks()
+      for (const screen of document.screens) {
+        if (!screen.blueprint) continue
+        const issues = blueprintIssues(screen.blueprint, blueprintCatalog(screen, document.state, marketplaceBlocks, blueprintIntegrations))
+        if (issues.length) return c.json({ error: `Blueprint on ${screen.title}: ${issues.join(' ')}` }, 422)
+      }
+    }
     if (publish && document.collections.length) {
       try {
         const migrated = await pg(async database => {
@@ -297,6 +306,33 @@ export function applications(ctx: Context) {
       return query.executeTakeFirst()
     })
     return row ? c.json(row) : c.notFound()
+  })
+  router.post('/api/apps/:slug/blueprint', async c => {
+    const current = await access(c.req.param('slug'), c.req.raw.headers)
+    if (current.error) return c.json({ error: 'Application access unavailable.' }, current.error)
+    if (current.role !== 'manager') return c.json({ error: 'Manager access required.' }, 403)
+    const payload = z.object({ screen: z.string().max(160), node: z.string().max(160), values: z.unknown() })
+      .safeParse(await c.req.json().catch(() => undefined))
+    if (!payload.success) return c.json({ error: 'Invalid Blueprint request.' }, 400)
+    const screen = current.document.screens.find(screen => screen.path === payload.data.screen)
+    const node = screen?.blueprint?.nodes.find(node => node.id === payload.data.node)
+    if (node?.kind !== 'integration' || !screen?.blueprint?.edges.some(edge =>
+      edge.kind === 'execution' && edge.to.node === node.id && edge.to.pin === 'run')) return c.notFound()
+    const { blueprintIntegrations } = await ctx.blocks()
+    const operation = blueprintIntegrations?.find(release => releasePath(release) === node.release)?.actions
+    if (!operation || !Object.hasOwn(operation, node.operation) || !ctx.marketplaceAction) {
+      return c.json({ error: 'Integration unavailable.' }, 503)
+    }
+    const values = parseBlueprintValues(payload.data.values, operation[node.operation].input)
+    if (!values) return c.json({ error: 'Invalid integration input.' }, 422)
+    try {
+      const result = await ctx.marketplaceAction(node.release, node.operation, values)
+      const checked = parseBlueprintValues(result, operation[node.operation].output)
+      if (checked) return c.json(checked)
+    } catch {
+      return c.json({ error: 'The integration failed.' }, 502)
+    }
+    return c.json({ error: 'The integration returned invalid data.' }, 502)
   })
   router.post('/api/apps/:slug/actions/:action/:step', async c => {
     const current = await access(c.req.param('slug'), c.req.raw.headers)

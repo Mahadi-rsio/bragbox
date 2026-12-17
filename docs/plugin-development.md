@@ -46,3 +46,16 @@ Submit with the publisher bearer token. The reviewer downloads both artifacts fr
 Add Contact Form in Puck, then publish. Use **Open public form** on the published block to share the anonymous form URL. The rest of the app still uses app authentication. The installed plugin's **Open inbox** button shows submissions for the site. Disabling the release closes submissions, while uninstalling preserves records. Restart Studio with `BRAGBOX_DISABLE_BACKEND_PLUGINS=1` to recover from a misbehaving module.
 
 To run the reference workload against a 512 MiB Docker container, build the runtime image as `bragbox-standalone-check` and run `node deploy/docker/smoke.mjs` with Chromium installed for Playwright. The smoke test uses a local signed catalog and an isolated test volume. It measures peak cgroup memory and verifies persistence after restart. On a development host without delegated memory cgroups, set `BRAGBOX_ALLOW_UNENFORCED_MEMORY=1` to run the functional test and report Studio process RSS. That mode does not certify the 512 MiB limit.
+
+## Connect blocks in Blueprint
+
+A format 1 block can declare an optional `blueprint` object with `inputs` and `events`. Inputs map pin names to `string`, `number`, or `boolean`. Events map event names to an object of payload field names and types. Use lowercase pin names, with hyphens for multiword names.
+
+The existing `bragbox:render` message includes an `inputs` object when the instance is wired. A missing value can be omitted, including when an integration fails and its previous result is cleared. Read the message only when it comes from the parent window. To emit an event, send `{ type: 'bragbox:event', name: 'submitted', payload: { sku: 'SKU-100' } }` to the parent. Supply exactly the fields declared for that event. Use a button handler to emit form-like events from a Blueprint block, whose iframe has native form submissions disabled. A signed format 2 integration exposes its existing input and output fields as pins.
+
+### Try the inventory Blueprint
+
+1. Deploy `apps/marketplace/blueprint-demo/worker.ts` to Cloudflare Workers with Node.js compatibility enabled. Set `BRAGBOX_RELEASE` to `your-namespace/inventory-demo/1.0.0`.
+2. Run `node apps/marketplace/blueprint-demo/build.mjs your-namespace https://your-worker.example.com/webhook`. Submit both JSON files in `dist/marketplace-blueprint-demo/` through the Marketplace review flow. Install both releases in Studio and set the integration's copied signing secret as `BRAGBOX_SIGNING_SECRET` on the Worker.
+3. Create a Blank app. Add **SKU Lookup** and **Inventory Result** to its home screen. Under **Logic → Blueprint**, add those block instances and **Demo Inventory · lookup**. Drag from an output pin to an input pin, or select each pin in order.
+4. Connect `submitted` to `run`, `submitted.sku` to `input.sku`, `output.name` to `name`, `output.stock` to `stock`, and `error` to `error`. Publish and open the app as its manager. `SKU-100` returns 12 items in stock, and `SKU-200` returns zero. An unknown SKU exercises the error path.

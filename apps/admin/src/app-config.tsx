@@ -1,3 +1,4 @@
+import type { useBlueprint } from './blueprint-runtime'
 import { appRequest } from './app-request'
 import { releasePath, type BlockRelease } from '../../../packages/sdk/src/marketplace'
 import { MarketplaceBlock } from './marketplace-block'
@@ -15,6 +16,7 @@ export type Runtime = {
   user: { id: string; name: string } | null
   members: { id: string; name: string }[]
   readOnly: boolean
+  blueprint?: ReturnType<typeof useBlueprint>
   recordId: string
   state: Record<string, Scalar>
   set: (key: string, value: Scalar) => void
@@ -273,6 +275,13 @@ function InstalledFormBlock({ slugId, ...props }: Parameters<typeof MarketplaceB
   </>
 }
 
+function BlueprintBlock({ blockId, ...props }: Parameters<typeof MarketplaceBlock>[0] & { blockId: string }) {
+  const runtime = useContext(RuntimeContext)
+  const blueprint = runtime?.blueprint
+  return <MarketplaceBlock {...props} inputs={blueprint?.inputs(blockId)}
+    onBlueprintEvent={runtime?.readOnly || !blueprint ? undefined : (name, payload) => void blueprint.emit(blockId, name, payload)} />
+}
+
 export function appConfig(documents: AppNode[][] = [], marketplace: BlockRelease[] = []): Config {
   const components: Config['components'] = {
     Heading: { fields: { text: text('Text') }, defaultProps: { text: 'Heading' }, render: props => <BoundText text={props.text} heading /> },
@@ -339,7 +348,7 @@ export function appConfig(documents: AppNode[][] = [], marketplace: BlockRelease
           if (path === simpleAuthRelease) return <InstalledAuthBlock {...common} />
           return release.publicForm
             ? <InstalledFormBlock {...common} slugId={fromPuckKey(props.id)} />
-            : <MarketplaceBlock {...common} />
+            : block.blueprint ? <BlueprintBlock {...common} blockId={fromPuckKey(props.id)} /> : <MarketplaceBlock {...common} />
         }
       }
       if (path === 'bragbox/essential-blocks/1.0.0') {

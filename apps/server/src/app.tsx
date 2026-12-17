@@ -168,15 +168,25 @@ export function createApp({ db, type, secret, bootstrap, baseURL, media, d1, mar
         if (node.slots) nodes.push(...node.slots.children, ...(node.slots.secondary ?? []))
       }
     })
-  const marketplaceBlocks = async () => (await marketplace.installed(true)).flatMap(release => {
-    const pack = blockPack(release)
-    return pack ? [pack] : []
-  })
+  async function marketplaceCapabilities() {
+    const active = await marketplace.installed(true)
+    return {
+      marketplaceBlocks: active.flatMap(release => {
+        const pack = blockPack(release)
+        return pack ? [pack] : []
+      }),
+      blueprintIntegrations: active.flatMap(release => {
+        if (release.format !== 2) return []
+        const { name, publisher, package: packageName, version, actions } = release
+        return [{ name, publisher, package: packageName, version, actions }]
+      })
+    }
+  }
   app.route('/', marketplace.routes)
   app.route('/', media)
   app.route('/', applications({
     db, d1, sqlite: type === 'sqlite',
-    blocks: async () => ({ marketplaceBlocks: await marketplaceBlocks() }),
+    blocks: marketplaceCapabilities,
     owner: async () => (await siteSettings())?.owner,
     auth: (id, slug, request) => applicationAuth(id, slug).handler(request),
     session: async (id, slug, headers) => {
@@ -193,7 +203,7 @@ export function createApp({ db, type, secret, bootstrap, baseURL, media, d1, mar
   }))
   app.get('/api/admin/dashboard', async c => {
     const site = await siteSettings()
-    return c.json({ marketplaceBlocks: await marketplaceBlocks(), site: { name: site?.name, description: site?.description, theme: site?.theme } })
+    return c.json({ ...await marketplaceCapabilities(), site: { name: site?.name, description: site?.description, theme: site?.theme } })
   })
   app.get('/api/admin/database', async c => {
     if (type !== 'postgres') return c.json({ engine: type, postgres: false })

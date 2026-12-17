@@ -1,4 +1,6 @@
-import type { BlockRelease } from '../../../packages/sdk/src/marketplace'
+import { BlueprintEditor } from './blueprint-editor'
+import { useBlueprint } from './blueprint-runtime'
+import type { BlockRelease, BlueprintIntegration } from '../../../packages/sdk/src/marketplace'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowLeft, ArrowUpRight, Braces, Ellipsis, Eye, History, PanelsTopLeft, Pencil, Plus, Users } from 'lucide-react'
 import { Puck, Render, usePuck, type Data } from '@puckeditor/core'
@@ -12,7 +14,7 @@ import './application.css'
 
 type AppEntry = { id: string; title: string; slug: string; live: string | null; version: number }
 type AppDraft = AppEntry & { draft: string }
-type Props = { marketplaceBlocks?: BlockRelease[] }
+type Props = { marketplaceBlocks?: BlockRelease[]; blueprintIntegrations?: BlueprintIntegration[] }
 
 function JsonPanel({ title, value, apply }: { title: string; value: unknown; apply: (value: unknown) => void }) {
   const [edited, setEdited] = useState<string>()
@@ -33,7 +35,7 @@ const editorViews = [
   { name: 'Members', icon: Users },
   { name: 'Releases', icon: History }
 ] as const
-const logicViews = ['Data', 'State', 'Actions', 'Advanced JSON'] as const
+const logicViews = ['Data', 'State', 'Actions', 'Blueprint', 'Advanced JSON'] as const
 
 function BlockDrawerItem({ name, children }: { name: string; children: ReactNode }) {
   const { appState, config, dispatch, getPermissions } = usePuck()
@@ -55,7 +57,7 @@ function BlockDrawerItem({ name, children }: { name: string; children: ReactNode
   </div>
 }
 
-function AppEditor({ entry, marketplaceBlocks, close }: Props & { entry: AppDraft; close: () => void }) {
+function AppEditor({ entry, marketplaceBlocks, blueprintIntegrations, close }: Props & { entry: AppDraft; close: () => void }) {
   const [document, setDocument] = useState(() => applicationSchema.parse(JSON.parse(entry.draft)))
   const [view, setView] = useState<(typeof editorViews)[number]['name']>('Design')
   const [logicView, setLogicView] = useState<(typeof logicViews)[number]>('Data')
@@ -76,6 +78,10 @@ function AppEditor({ entry, marketplaceBlocks, close }: Props & { entry: AppDraf
   const nodes = screenPath === '@shared' ? document.shared : document.screens.find(item => item.path === screenPath)?.nodes ?? []
   const [puckKey, setPuckKey] = useState(0)
   const config = useMemo(() => appConfig([document.shared, ...document.screens.map(screen => screen.nodes)], marketplaceBlocks), [screenPath, puckKey, marketplaceBlocks])
+  const activeScreen = document.screens.find(screen => screen.path === screenPath)
+  const previewState = Object.fromEntries(document.state.map(item => [item.key, item.initial]))
+  const previewBlueprint = useBlueprint(activeScreen, document, marketplaceBlocks, blueprintIntegrations,
+    previewState, () => {}, entry.slug, true)
   const initial = useMemo(() => toPuck(nodes), [screenPath, puckKey])
   const serialized = JSON.stringify(document)
   const dirty = saved.current !== serialized
@@ -210,7 +216,7 @@ function AppEditor({ entry, marketplaceBlocks, close }: Props & { entry: AppDraf
       </form>
     <div className="app-builder-canvas">{preview ? <RuntimeContext.Provider value={{
       document, slug: entry.slug, readOnly: true, role: 'manager', recordId: '', members: [], user: { id: '', name: 'Preview' },
-      state: Object.fromEntries(document.state.map(item => [item.key, item.initial])), set() {}, revision: 0,
+      state: previewState, blueprint: previewBlueprint, set() {}, revision: 0,
       query: async () => ({ rows: [], more: false }), row: async () => ({ id: '', version: 1, values: {} }), action: async () => {}
     }}><div inert><Render config={previewConfig} data={toPuck(screenPath === '@shared' ? nodes : appScreenNodes(document.shared, nodes))} /></div></RuntimeContext.Provider>
       : <Puck height="clamp(380px, calc(100dvh - 150px), 1100px)" key={`${screenPath}-${puckKey}`}
@@ -227,6 +233,11 @@ function AppEditor({ entry, marketplaceBlocks, close }: Props & { entry: AppDraf
       }} /></div>
       <div hidden={logicView !== 'State'}><StatePanel state={document.state} apply={state => apply('state', state)} /></div>
       <div hidden={logicView !== 'Actions'}><ActionsPanel document={document} apply={actions => apply('actions', actions)} /></div>
+      {logicView === 'Blueprint' && (activeScreen ? <BlueprintEditor key={screenPath} screen={activeScreen}
+        state={document.state} blocks={marketplaceBlocks} integrations={blueprintIntegrations}
+        change={blueprint => setDocument(previous => ({ ...previous, screens: previous.screens.map(screen =>
+          screen.path === screenPath ? { ...screen, blueprint } : screen) }))} />
+        : <p>Select a screen to edit its Blueprint.</p>)}
       <div hidden={logicView !== 'Advanced JSON'}><div className="app-editor-panels">
         <JsonPanel title="State" value={document.state} apply={value => apply('state', value)} />
         <JsonPanel title="Collections" value={document.collections} apply={value => apply('collections', value)} />

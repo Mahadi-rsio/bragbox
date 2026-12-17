@@ -2,6 +2,14 @@ import { z } from 'zod'
 
 export const packageName = z.string().regex(/^[a-z][a-z0-9-]{0,23}$/)
 export const releaseVersion = z.string().regex(/^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$/)
+const pinType = z.enum(['string', 'number', 'boolean'])
+export type PinType = z.infer<typeof pinType>
+const actionFields = z.record(packageName, pinType)
+  .refine(fields => Object.keys(fields).length <= 20)
+const blueprintContract = z.object({
+  inputs: actionFields.default({}),
+  events: z.record(packageName, actionFields).refine(events => Object.keys(events).length <= 20).default({})
+})
 const field = z.object({
   label: z.string().min(1).max(80),
   type: z.enum(['text', 'textarea', 'url']),
@@ -20,6 +28,7 @@ export const blockRelease = releaseIdentity.extend({
   blocks: z.array(z.object({
     id: packageName,
     label: z.string().min(1).max(80),
+    blueprint: blueprintContract.optional(),
     fields: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,39}$/), field).refine(fields => Object.keys(fields).length <= 24 &&
       !Object.keys(fields).some(key => ['id', 'children', 'secondary', 'puck', 'editMode', 'constructor'].includes(key)))
   })).min(1).max(20)
@@ -30,8 +39,6 @@ export const releaseReference = z.string().refine(value => {
   return parts.length === 3 && packageName.safeParse(parts[0]).success &&
     packageName.safeParse(parts[1]).success && releaseVersion.safeParse(parts[2]).success
 })
-const actionFields = z.record(packageName, z.enum(['string', 'number', 'boolean']))
-  .refine(fields => Object.keys(fields).length <= 20)
 const integrationRelease = releaseIdentity.extend({
   format: z.literal(2),
   endpoint: z.url({ protocol: /^https$/ }).refine(value => {
@@ -81,3 +88,5 @@ export type MarketplaceListing = MarketplaceRelease & { installed: boolean; acti
 export const releasePath = (release: Pick<BlockRelease, 'publisher' | 'package' | 'version'>) =>
   `${release.publisher}/${release.package}/${release.version}`
 export const maxBundleBytes = 512 * 1024
+
+export type BlueprintIntegration = Pick<z.infer<typeof integrationRelease>, 'name' | 'publisher' | 'package' | 'version' | 'actions'>

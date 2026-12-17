@@ -1,11 +1,12 @@
+import type { BlueprintValues } from '../../../packages/sdk/src/blueprint'
 import { appRequest } from './app-request'
 import { useEffect, useRef, useState } from 'react'
 
 const canvases = new WeakSet<Document>()
 const renderEvent = 'bragbox:render-in-canvas'
 
-function sendRender(frame: HTMLIFrameElement, block: string, values: Record<string, string>) {
-  const message = { type: 'bragbox:render', block, values }
+function sendRender(frame: HTMLIFrameElement, block: string, values: Record<string, string>, inputs?: BlueprintValues) {
+  const message = { type: 'bragbox:render', block, values, ...(inputs && { inputs }) }
   const canvas = frame.ownerDocument
   if (canvas === document) {
     frame.contentWindow?.postMessage(message, '*')
@@ -24,8 +25,9 @@ function sendRender(frame: HTMLIFrameElement, block: string, values: Record<stri
   frame.dispatchEvent(new CustomEvent(renderEvent, { detail: message, bubbles: true }))
 }
 
-export function MarketplaceBlock({ src, title, block, values, editing, form }: {
+export function MarketplaceBlock({ src, title, block, values, editing, form, inputs, onBlueprintEvent }: {
   src: string; title: string; block: string; values: Record<string, string>; editing: boolean; form?: string
+  inputs?: BlueprintValues; onBlueprintEvent?: (name: string, payload: unknown) => void
 }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const [height, setHeight] = useState(180)
@@ -33,9 +35,9 @@ export function MarketplaceBlock({ src, title, block, values, editing, form }: {
   const token = useRef<string | undefined>(undefined)
   const submitting = useRef(false)
   function update() {
-    if (frame.current) sendRender(frame.current, block, values)
+    if (frame.current) sendRender(frame.current, block, values, inputs)
   }
-  useEffect(update, [block, JSON.stringify(values)])
+  useEffect(update, [block, JSON.stringify(values), JSON.stringify(inputs)])
   useEffect(() => {
     const win = frame.current?.ownerDocument.defaultView
     function receive(event: MessageEvent) {
@@ -43,6 +45,8 @@ export function MarketplaceBlock({ src, title, block, values, editing, form }: {
       if (event.data?.type === 'bragbox:resize' && Number.isFinite(event.data.height)) {
         setHeight(Math.min(2000, Math.max(48, Math.ceil(event.data.height))))
         setReady(true)
+      } else if (event.data?.type === 'bragbox:event' && !editing && typeof event.data.name === 'string') {
+        onBlueprintEvent?.(event.data.name, event.data.payload)
       } else if (event.data?.type === 'bragbox:submit' && form && !editing && !submitting.current) {
         submitting.current = true
         const sender = frame.current?.contentWindow
@@ -61,7 +65,7 @@ export function MarketplaceBlock({ src, title, block, values, editing, form }: {
     }
     win?.addEventListener('message', receive)
     return () => win?.removeEventListener('message', receive)
-  }, [editing, form])
+  }, [editing, form, onBlueprintEvent])
   return <div>
     {!ready && <p role="status">{title}</p>}
     <iframe ref={frame} src={new URL(src, window.location.origin).href} title={title} sandbox={form ? "allow-scripts allow-forms" : "allow-scripts"} referrerPolicy="no-referrer"

@@ -1,4 +1,5 @@
-import type { BlockRelease } from '../../../packages/sdk/src/marketplace'
+import { useBlueprint } from './blueprint-runtime'
+import type { BlockRelease, BlueprintIntegration } from '../../../packages/sdk/src/marketplace'
 import type { SimpleAuthSettings } from '../../../packages/sdk/src/simple-auth'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Render } from '@puckeditor/core'
@@ -11,6 +12,7 @@ import './application.css'
 type PublishedApp = {
   title: string; document: Application; user: Runtime['user']; role: Runtime['role']; members: Runtime['members']
   marketplaceBlocks?: BlockRelease[]
+  blueprintIntegrations?: BlueprintIntegration[]
 }
 
 function SignIn({ slug, refresh, settings }: { slug: string; refresh: () => void; settings?: SimpleAuthSettings }) {
@@ -138,10 +140,11 @@ function Published({ slug, screenPath, data }: { slug: string; screenPath: strin
     finally { locked.current = false; setPending(false) }
   }
   const config = useMemo(() => appConfig([document.shared, ...document.screens.map(item => item.nodes)], data.marketplaceBlocks), [data])
+  const blueprint = useBlueprint(screen, document, data.marketplaceBlocks, data.blueprintIntegrations, state, set, slug)
   if (!screen) return <Card><h1>Screen unavailable</h1><a href={`/apps/${slug}/`}>Go to the app home</a></Card>
   return <RuntimeContext.Provider value={{ document, slug, state, set, query, row, action, revision, user, role, members,
-    readOnly: false, recordId: search.get('id') ?? '' }}>
-    {role === 'guest' && document.collections.length > 0 &&
+    readOnly: false, blueprint, recordId: search.get('id') ?? '' }}>
+    {role === 'guest' && (document.collections.length > 0 || screen.blueprint?.nodes.some(node => node.kind === 'integration')) &&
       <a href="?signin=1">Sign in to this app</a>}
     {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
     {pending && <p role="status">Working…</p>}

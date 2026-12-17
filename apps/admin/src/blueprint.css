@@ -1,0 +1,34 @@
+.blueprint { color: #182338; }
+.blueprint-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; margin-bottom: .75rem; }
+.blueprint button, .blueprint select {
+  border: 1px solid #aab8cb;
+  border-radius: 5px;
+  background: #fff;
+  color: inherit;
+  padding: .25rem .5rem;
+}
+.blueprint button:focus-visible { outline: 2px solid #235fd3; outline-offset: 2px; }
+.blueprint button:disabled { opacity: .55; }
+.blueprint-scroll { overflow: auto; max-height: 60vh; border: 1px solid #aab8cb; border-radius: 8px; }
+.blueprint-canvas {
+  position: relative;
+  background: radial-gradient(#aab8cb 1px, transparent 1px) 0 0 / 16px 16px, #f2f5fa;
+}
+.blueprint-canvas svg { position: absolute; inset: 0; pointer-events: none; }
+.blueprint-canvas path { fill: none; stroke-width: 2.5; }
+.blueprint .execution { --wire-color: #235fd3; }
+.blueprint .data { --wire-color: #067749; }
+.blueprint-canvas path { stroke: var(--wire-color); }
+.blueprint-node { position: absolute; border-radius: 7px; background: #fff; box-shadow: 0 0 0 1px #aab8cb, 0 3px 8px #1b304320; }
+.blueprint-node header { display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 6px; background: #e1e9f5; border-radius: 7px 7px 0 0; }
+.blueprint-node .blueprint-title { flex: 1; min-width: 0; background: transparent; border: 0; text-align: left; cursor: grab; touch-action: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.blueprint-pins { display: grid; grid-template-columns: 1fr 1fr; }
+.blueprint-pins > div { min-width: 0; }
+.blueprint-pins button { position: relative; display: block; width: 100%; height: 30px; border: 0; overflow: visible; font-size: .7rem; white-space: nowrap; touch-action: none; }
+.blueprint-pins button::before { content: ''; position: absolute; top: 50%; width: 9px; height: 9px; background: var(--wire-color); border-radius: 50%; }
+.blueprint-pins div:first-child button { text-align: left; padding-left: 9px; }
+.blueprint-pins div:first-child button::before { left: 0; transform: translate(-50%, -50%); }
+.blueprint-pins div:last-child button { text-align: right; padding-right: 9px; }
+.blueprint-pins div:last-child button::before { right: 0; transform: translate(50%, -50%); }
+.blueprint-pins button[aria-pressed="true"] { background: #e1e9f5; }
+.blueprint-connections { display: grid; gap: .4rem; }

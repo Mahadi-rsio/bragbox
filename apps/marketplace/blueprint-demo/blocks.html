@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Inventory Blueprint blocks</title>
+<style>
+  body { margin: 0; padding: 12px; font: 1rem system-ui, sans-serif; color: #172437; }
+  [hidden] { display: none !important; }
+  form { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
+  label { display: grid; gap: 4px; }
+  input, button { font: inherit; padding: 6px; }
+  h2, p { margin: 0 0 8px; }
+  [role="alert"] { color: #9a2525; }
+</style>
+<form hidden>
+  <label>SKU <input name="sku" value="SKU-100" maxlength="32" required></label>
+  <button type="button">Look up stock</button>
+</form>
+<section hidden>
+  <h2>Inventory result</h2>
+  <p role="status"></p>
+  <p role="alert"></p>
+</section>
+<script>
+  const form = document.querySelector('form')
+  const section = document.querySelector('section')
+  const status = section.querySelector('[role="status"]')
+  const error = section.querySelector('[role="alert"]')
+
+  addEventListener('message', event => {
+    if (event.source !== parent || event.data?.type !== 'bragbox:render') return
+    form.hidden = event.data.block !== 'sku-lookup'
+    section.hidden = event.data.block !== 'inventory-result'
+    const { name, stock, error: failure } = event.data.inputs ?? {}
+    status.textContent = typeof name === 'string' && typeof stock === 'number'
+      ? name + ' · ' + stock + ' in stock'
+      : failure ? '' : 'Enter a SKU to see inventory.'
+    error.textContent = typeof failure === 'string' ? failure : ''
+  })
+
+  function lookup() {
+    if (!form.reportValidity()) return
+    const sku = new FormData(form).get('sku').trim()
+    if (sku) parent.postMessage({ type: 'bragbox:event', name: 'submitted', payload: { sku } }, '*')
+  }
+
+  form.querySelector('button').addEventListener('click', lookup)
+  form.querySelector('input').addEventListener('keydown', event => {
+    if (event.key !== 'Enter') return
+    event.preventDefault()
+    lookup()
+  })
+
+  new ResizeObserver(() => {
+    parent.postMessage({ type: 'bragbox:resize', height: document.body.offsetHeight }, '*')
+  }).observe(document.body)
+</script>
+</html>

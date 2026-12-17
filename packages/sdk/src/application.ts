@@ -1,3 +1,4 @@
+import { blueprintSchema } from './blueprint'
 import { packageName, releaseReference } from './marketplace'
 import { z } from 'zod'
 
@@ -48,7 +49,7 @@ const unique = (values: string[]) => new Set(values).size === values.length
 export const applicationSchema = z.object({
   version: z.literal(1),
   visibility: z.enum(['public', 'members']).optional(),
-  screens: z.array(z.object({ path, title: z.string().min(1).max(120), nodes: z.array(node).max(100) })).min(1).max(50),
+  screens: z.array(z.object({ path, title: z.string().min(1).max(120), nodes: z.array(node).max(100), blueprint: blueprintSchema.optional() })).min(1).max(50),
   shared: z.array(node).max(100).default([]),
   state: z.array(z.object({ key, scope: z.enum(['screen', 'session', 'url']), initial: scalar })).max(100),
   collections: z.array(z.object({ id: key, label: z.string().min(1).max(80), fields: z.array(field).min(1).max(50) })).max(30),

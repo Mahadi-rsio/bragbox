@@ -1,4 +1,4 @@
-import { releasePath, type BlockRelease, type MarketplaceListing } from '../../../packages/sdk/src/marketplace'
+import { releasePath, type BlockRelease, type BlueprintIntegration, type MarketplaceListing } from '../../../packages/sdk/src/marketplace'
 import { lazy, Suspense } from 'react'
 import { Component, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -6,7 +6,7 @@ import { ArrowRight, ArrowUpRight, Blocks, Check, Database, LayoutDashboard, Log
 import './studio.css'
 
 type Site = { name: string; description: string; theme: string }
-type Dashboard = { site: Site; marketplaceBlocks?: BlockRelease[] }
+type Dashboard = { site: Site; marketplaceBlocks?: BlockRelease[]; blueprintIntegrations?: BlueprintIntegration[] }
 
 async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch('/api/' + path, {
@@ -227,7 +227,7 @@ function Studio({ data, refresh, logout }: { data: Dashboard; refresh: () => Pro
       <div className="workspace-inner">
         <div className="page-heading"><div><h1>{tab === 'Dashboard' ? 'Overview' : tab}</h1><p>{nav.find(item => item.label === tab)?.description}</p></div></div>
     {error && <p className="error" role="alert">{error}</p>}
-    {tab === 'Apps' ? <Suspense fallback={<p>Loading Apps…</p>}><ApplicationWorkspace marketplaceBlocks={data.marketplaceBlocks} /></Suspense> : tab === 'Plugin Store' ? <PluginStore refresh={refresh} /> : tab === 'Database' ? <DatabaseConnector /> : tab === 'Settings' ? <form className="card settings" onSubmit={e => {
+    {tab === 'Apps' ? <Suspense fallback={<p>Loading Apps…</p>}><ApplicationWorkspace marketplaceBlocks={data.marketplaceBlocks} blueprintIntegrations={data.blueprintIntegrations} /></Suspense> : tab === 'Plugin Store' ? <PluginStore refresh={refresh} /> : tab === 'Database' ? <DatabaseConnector /> : tab === 'Settings' ? <form className="card settings" onSubmit={e => {
       e.preventDefault(); const input = Object.fromEntries(new FormData(e.currentTarget))
       void run(async () => { await api('admin/site', 'PUT', input); await refresh() })
     }}><label>Website name<input name="name" required defaultValue={site.name} /></label><label>Description<textarea name="description" defaultValue={site.description} /></label>
