@@ -11,9 +11,10 @@ const pinHeight = 30
 type Port = BlueprintEdge['from']
 type Move = { node: string; startX: number; startY: number; x: number; y: number }
 
-export function BlueprintEditor({ screen, state, blocks, integrations, change }: {
+export function BlueprintEditor({ screen, state, blocks, integrations, change, openState, openDesign }: {
   screen: Application['screens'][number]; state: Application['state']; blocks?: BlockRelease[]
   integrations?: BlueprintIntegration[]; change: (graph: Blueprint) => void
+  openState: () => void; openDesign: () => void
 }) {
   const graph = screen.blueprint ?? empty
   const catalog = blueprintCatalog(screen, state, blocks, integrations)
@@ -81,8 +82,16 @@ export function BlueprintEditor({ screen, state, blocks, integrations, change }:
   }
 
   return <section aria-label="Blueprint" className="blueprint">
+    {!graph.nodes.length && !options.length && <div className="blueprint-empty">
+      <h3>No Blueprint nodes available</h3>
+      <p>Create a state variable or add a Marketplace block with Blueprint pins to this screen. Active Marketplace integrations also appear in the node picker.</p>
+      <div className="blueprint-toolbar">
+        <button type="button" onClick={openState}>Create state variable</button>
+        <button type="button" onClick={openDesign}>Open Design</button>
+      </div>
+    </div>}
     <div className="blueprint-toolbar">
-      <label>Add node <select value={choice} onChange={event => choose(event.target.value)}>
+      <label>Add node <select disabled={!options.length} value={choice} onChange={event => choose(event.target.value)}>
         <option value="">Choose a block, integration or state</option>
         {options.map((node, index) => <option key={index} value={index}>
           {catalog.ports(node)?.label}{node.kind === 'block' ? ` · ${node.block}` : ''}

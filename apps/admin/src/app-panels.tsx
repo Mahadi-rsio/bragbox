@@ -6,15 +6,27 @@ const keyPattern = '[a-z][a-z0-9_-]{0,59}'
 const kinds = ['setState', 'navigate', 'openDialog', 'closeDialog', 'runQuery', 'validateForm', 'createRecord', 'updateRecord', 'deleteRecord', 'showToast', 'plugin'] as const
 
 export function StatePanel({ state, apply }: { state: Application['state']; apply: (value: Application['state']) => void }) {
+  const [error, setError] = useState('')
   function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
-    const key = String(data.get('key'))
-    if (state.some(item => item.key === key)) return
+    const key = String(data.get('key')).trim().toLowerCase()
+    if (!new RegExp('^' + keyPattern + '$').test(key)) {
+      setError('Use up to 60 letters, digits, hyphens, or underscores. Start with a letter.')
+      return
+    }
+    if (state.some(item => item.key === key)) {
+      setError(`A state variable named "${key}" already exists.`)
+      return
+    }
     const raw = String(data.get('initial'))
     const type = data.get('type')
     const initial: Scalar = type === 'number' ? Number(raw) : type === 'boolean' ? raw === 'true' : raw
-    if (typeof initial === 'number' && !Number.isFinite(initial)) return
+    if (typeof initial === 'number' && !Number.isFinite(initial)) {
+      setError('Enter a valid initial number.')
+      return
+    }
+    setError('')
     apply([...state, { key, initial, scope: data.get('scope') as Application['state'][number]['scope'] }])
     event.currentTarget.reset()
   }
@@ -24,7 +36,8 @@ export function StatePanel({ state, apply }: { state: Application['state']; appl
       <Button type="button" variant="outline" onClick={() => apply(state.filter(item => item.key !== variable.key))}>Remove</Button>
     </div>)}
     <form className="grid gap-2" onSubmit={add}>
-      <label>Variable key<Input name="key" pattern={keyPattern} required /></label>
+      <label>Variable key<Input name="key" autoCapitalize="none" spellCheck={false} required /></label>
+      {error && <p role="alert">{error}</p>}
       <label>Storage<select name="scope"><option value="screen">Screen</option><option value="session">App session</option><option value="url">URL</option></select></label>
       <label>Type<select name="type"><option value="text">Text</option><option value="number">Number</option><option value="boolean">Boolean</option></select></label>
       <label>Initial value<Input name="initial" /></label><Button>Add state variable</Button>

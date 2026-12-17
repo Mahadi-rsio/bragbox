@@ -235,6 +235,7 @@ function AppEditor({ entry, marketplaceBlocks, blueprintIntegrations, close }: P
       <div hidden={logicView !== 'Actions'}><ActionsPanel document={document} apply={actions => apply('actions', actions)} /></div>
       {logicView === 'Blueprint' && (activeScreen ? <BlueprintEditor key={screenPath} screen={activeScreen}
         state={document.state} blocks={marketplaceBlocks} integrations={blueprintIntegrations}
+        openState={() => setLogicView('State')} openDesign={() => setView('Design')}
         change={blueprint => setDocument(previous => ({ ...previous, screens: previous.screens.map(screen =>
           screen.path === screenPath ? { ...screen, blueprint } : screen) }))} />
         : <p>Select a screen to edit its Blueprint.</p>)}

@@ -90,21 +90,27 @@ test('wires Marketplace blocks and a signed integration in a published Blueprint
     const draftPath = url('/api/admin/apps/' + id)
     const entry = await (await page.request.get(draftPath)).json() as { version: number; draft: string }
     const document = JSON.parse(entry.draft) as Application
-    document.state.push({ key: 'sku', scope: 'screen', initial: '' })
     document.screens[0].nodes = [
       { id: 'lookup-block', type: 'market:' + blockPack + '/sku-lookup', props: {} },
       { id: 'result-block', type: 'market:' + blockPack + '/inventory-result', props: {} }
     ]
     expect((await page.request.put(draftPath, { headers, data: { version: entry.version, publish: false, document } })).ok()).toBeTruthy()
 
-    async function openBlueprint() {
+    async function openBlueprint(addState = false) {
       await page.goto(url('/admin'))
       await page.getByRole('button', { name: 'Apps', exact: true }).click()
       await page.getByRole('button', { name: 'Edit app', exact: true }).click()
       await page.getByRole('button', { name: 'Logic', exact: true }).click()
+      if (addState) {
+        await page.getByRole('button', { name: 'State', exact: true }).click()
+        await page.getByLabel('Variable key').fill('SKU')
+        await page.getByLabel('Initial value').fill('100')
+        await page.getByRole('button', { name: 'Add state variable' }).click()
+        await expect(page.getByText('sku · screen · 100', { exact: true })).toBeVisible()
+      }
       await page.getByRole('button', { name: 'Blueprint', exact: true }).click()
     }
-    await openBlueprint()
+    await openBlueprint(true)
     for (const label of ['SKU Lookup · lookup-block', 'Inventory Result · result-block', 'Demo Inventory · lookup', 'sku', 'Set sku']) {
       await page.getByLabel('Add node').selectOption({ label })
       await page.getByRole('button', { name: 'Add', exact: true }).click()

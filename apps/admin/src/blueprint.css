@@ -32,3 +32,7 @@
 .blueprint-pins div:last-child button::before { right: 0; transform: translate(50%, -50%); }
 .blueprint-pins button[aria-pressed="true"] { background: #e1e9f5; }
 .blueprint-connections { display: grid; gap: .4rem; }
+.blueprint-empty { border: 1px solid #aab8cb; border-radius: 8px; margin-bottom: .75rem; padding: .75rem; }
+.blueprint-empty h3 { margin: 0; }
+.blueprint-empty p { margin: .4rem 0 .75rem; }
+.blueprint-empty .blueprint-toolbar { margin-bottom: 0; }
