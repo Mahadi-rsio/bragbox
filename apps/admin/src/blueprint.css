@@ -1,38 +1,71 @@
-.blueprint { color: #182338; }
-.blueprint-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; margin-bottom: .75rem; }
-.blueprint button, .blueprint select {
-  border: 1px solid #aab8cb;
-  border-radius: 5px;
+.blueprint {
+  --execution-wire: #365dce;
+  --data-wire: #087a64;
+  color: #182338;
+  min-width: 0;
+}
+.blueprint-toolbar { display: flex; align-items: end; flex-wrap: wrap; gap: .5rem; margin-bottom: .75rem; }
+.blueprint-toolbar label { display: grid; gap: .25rem; min-width: 0; flex: 1 1 14rem; font-size: .875rem; font-weight: 600; }
+.blueprint-toolbar select { width: 100%; }
+.blueprint-toolbar button, .blueprint-toolbar select, .blueprint-connections button {
+  min-height: 2.5rem;
+  border: 1px solid #b9c5d7;
+  border-radius: 8px;
   background: #fff;
   color: inherit;
-  padding: .25rem .5rem;
+  padding: .35rem .65rem;
 }
-.blueprint button:focus-visible { outline: 2px solid #235fd3; outline-offset: 2px; }
-.blueprint button:disabled { opacity: .55; }
-.blueprint-scroll { overflow: auto; max-height: 60vh; border: 1px solid #aab8cb; border-radius: 8px; }
+.blueprint-toolbar button:disabled { opacity: .55; }
+.blueprint button:focus-visible, .blueprint select:focus-visible { outline: 2px solid #365dce; outline-offset: 2px; }
 .blueprint-canvas {
   position: relative;
-  background: radial-gradient(#aab8cb 1px, transparent 1px) 0 0 / 16px 16px, #f2f5fa;
+  height: clamp(330px, 54dvh, 720px);
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid #c5cfdd;
+  border-radius: 12px;
+  background: #f0f4fa;
 }
-.blueprint-canvas svg { position: absolute; inset: 0; pointer-events: none; }
-.blueprint-canvas path { fill: none; stroke-width: 2.5; }
-.blueprint .execution { --wire-color: #235fd3; }
-.blueprint .data { --wire-color: #067749; }
-.blueprint-canvas path { stroke: var(--wire-color); }
-.blueprint-node { position: absolute; border-radius: 7px; background: #fff; box-shadow: 0 0 0 1px #aab8cb, 0 3px 8px #1b304320; }
-.blueprint-node header { display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 6px; background: #e1e9f5; border-radius: 7px 7px 0 0; }
-.blueprint-node .blueprint-title { flex: 1; min-width: 0; background: transparent; border: 0; text-align: left; cursor: grab; touch-action: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.blueprint-pins { display: grid; grid-template-columns: 1fr 1fr; }
+.blueprint-canvas .react-flow { --xy-background-pattern-dots-color: #a9b8ce; touch-action: none; }
+.blueprint-canvas .execution { --wire-color: var(--execution-wire); }
+.blueprint-canvas .data { --wire-color: var(--data-wire); }
+.blueprint-canvas .react-flow__edge-path { stroke: var(--wire-color); stroke-width: 2.4; }
+.blueprint-canvas .react-flow__controls { margin: 10px; border-radius: 8px; overflow: hidden; }
+.blueprint-canvas .react-flow__controls-button { width: 34px; height: 34px; box-sizing: border-box; }
+.blueprint-legend {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  gap: .7rem;
+  padding: .35rem .55rem;
+  border: 1px solid #d4ddea;
+  border-radius: 8px;
+  background: #fff;
+  font-size: .72rem;
+  pointer-events: none;
+}
+.blueprint-legend span::before { content: ''; display: inline-block; width: .5rem; height: .5rem; margin-right: .25rem; border-radius: 50%; background: var(--wire-color); }
+.blueprint-node { width: 230px; border: 1px solid #abbad0; border-radius: 10px; background: #fff; box-shadow: 0 4px 12px #1c375821; }
+.react-flow__node.selected .blueprint-node { border-color: #365dce; box-shadow: 0 0 0 2px #365dce30; }
+.blueprint-node-header { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 9px 9px 0 0; background: #e3ebf8; cursor: grab; }
+.blueprint-node-header > div { min-width: 0; flex: 1; }
+.blueprint-node-header small { display: block; font-size: .67rem; color: #425372; }
+.blueprint-node-header strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85rem; }
+.blueprint-node-header button, .blueprint-pin button { border: 0; background: transparent; color: inherit; }
+.blueprint-node-header button { display: grid; place-items: center; min-width: 28px; min-height: 28px; border-radius: 5px; }
+.blueprint-pins { display: grid; grid-template-columns: 1fr 1fr; padding: 5px 0; }
 .blueprint-pins > div { min-width: 0; }
-.blueprint-pins button { position: relative; display: block; width: 100%; height: 30px; border: 0; overflow: visible; font-size: .7rem; white-space: nowrap; touch-action: none; }
-.blueprint-pins button::before { content: ''; position: absolute; top: 50%; width: 9px; height: 9px; background: var(--wire-color); border-radius: 50%; }
-.blueprint-pins div:first-child button { text-align: left; padding-left: 9px; }
-.blueprint-pins div:first-child button::before { left: 0; transform: translate(-50%, -50%); }
-.blueprint-pins div:last-child button { text-align: right; padding-right: 9px; }
-.blueprint-pins div:last-child button::before { right: 0; transform: translate(50%, -50%); }
-.blueprint-pins button[aria-pressed="true"] { background: #e1e9f5; }
-.blueprint-connections { display: grid; gap: .4rem; }
-.blueprint-empty { border: 1px solid #aab8cb; border-radius: 8px; margin-bottom: .75rem; padding: .75rem; }
+.blueprint-pin { position: relative; display: flex; min-height: 31px; align-items: center; }
+.blueprint-pin button { width: 100%; min-height: 31px; padding: 0 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .72rem; }
+.blueprint-pins .inputs button { text-align: left; }
+.blueprint-pins .outputs button { text-align: right; }
+.blueprint-pin button[aria-pressed="true"] { background: #e5eefb; }
+.blueprint-pin .react-flow__handle { width: 13px; height: 13px; border: 2px solid white; background: var(--wire-color); box-shadow: 0 0 0 1px var(--wire-color); }
+.blueprint-pin .react-flow__handle-left { left: 0; }
+.blueprint-pin .react-flow__handle-right { right: 0; }
+.blueprint-connections { display: grid; gap: .4rem; overflow-wrap: anywhere; }
+.blueprint-empty { border: 1px solid #c5cfdd; border-radius: 10px; margin-bottom: .75rem; padding: .75rem; }
 .blueprint-empty h3 { margin: 0; }
 .blueprint-empty p { margin: .4rem 0 .75rem; }
 .blueprint-empty .blueprint-toolbar { margin-bottom: 0; }

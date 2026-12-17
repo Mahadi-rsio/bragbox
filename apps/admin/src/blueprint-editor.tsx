@@ -1,28 +1,73 @@
-import { useState, type PointerEvent } from 'react'
+import { useState } from 'react'
+import { Background, Controls, Handle, Position, ReactFlow, ReactFlowProvider, useReactFlow,
+  type Connection, type Edge, type Node, type NodeProps, type OnNodesChange, type XYPosition } from '@xyflow/react'
+import '@xyflow/react/dist/style.css'
+import { Box, Database, PencilLine, Plug, X } from 'lucide-react'
 import type { Application } from '../../../packages/sdk/src/application'
-import { blueprintCatalog, blueprintIssues, type Blueprint, type BlueprintEdge, type BlueprintNode } from '../../../packages/sdk/src/blueprint'
+import { blueprintCatalog, blueprintIssues, type Blueprint, type BlueprintEdge, type BlueprintNode, type BlueprintPorts } from '../../../packages/sdk/src/blueprint'
 import { releasePath, type BlockRelease, type BlueprintIntegration } from '../../../packages/sdk/src/marketplace'
 import './blueprint.css'
 
 const empty: Blueprint = { version: 1, nodes: [], edges: [] }
-const nodeWidth = 232
-const headerHeight = 40
-const pinHeight = 30
 type Port = BlueprintEdge['from']
-type Move = { node: string; startX: number; startY: number; x: number; y: number }
+type GraphNode = Node<{
+  ports?: BlueprintPorts
+  kind: BlueprintNode['kind']
+  source?: Port
+  select: (port: Port) => void
+  connect: (port: Port) => void
+  remove: () => void
+}, 'blueprint'>
+const icons = { block: Box, integration: Plug, state: Database, setState: PencilLine }
+const kinds = { block: 'UI block', integration: 'Integration', state: 'State', setState: 'Set state' }
 
-export function BlueprintEditor({ screen, state, blocks, integrations, change, openState, openDesign }: {
+function FlowNode({ id, data }: NodeProps<GraphNode>) {
+  const { ports, source } = data
+  const Icon = icons[data.kind]
+  const label = ports?.label ?? 'Unavailable node'
+  return <article className="blueprint-node">
+    <header className="blueprint-node-header">
+      <Icon size={16} aria-hidden="true" />
+      <div><small>{kinds[data.kind]}</small><strong title={label}>{label}</strong></div>
+      <button type="button" className="nodrag" aria-label={`Remove ${label}`} onClick={data.remove}><X size={15} /></button>
+    </header>
+    {ports && <div className="blueprint-pins">
+      {(['inputs', 'outputs'] as const).map(side => <div key={side} className={side}>
+        {ports[side].map(pin => {
+          const output = side === 'outputs'
+          const port = { node: id, pin: pin.id }
+          const name = `${label} ${output ? 'output' : 'input'} ${pin.id}, ${pin.type}`
+          return <div key={pin.id} className={`blueprint-pin ${pin.type === 'execution' ? 'execution' : 'data'}`}>
+            <Handle id={pin.id} type={output ? 'source' : 'target'} position={output ? Position.Right : Position.Left} title={name} />
+            <button className="nodrag" type="button" title={name} aria-label={name}
+              aria-pressed={output ? source?.node === id && source.pin === pin.id : undefined}
+              onClick={() => output ? data.select(port) : data.connect(port)}>{pin.id}</button>
+          </div>
+        })}
+      </div>)}
+    </div>}
+  </article>
+}
+const nodeTypes = { blueprint: FlowNode }
+
+type Props = {
   screen: Application['screens'][number]; state: Application['state']; blocks?: BlockRelease[]
   integrations?: BlueprintIntegration[]; change: (graph: Blueprint) => void
   openState: () => void; openDesign: () => void
-}) {
+}
+
+export function BlueprintEditor(props: Props) {
+  return <ReactFlowProvider><BlueprintCanvas {...props} /></ReactFlowProvider>
+}
+
+function BlueprintCanvas({ screen, state, blocks, integrations, change, openState, openDesign }: Props) {
+  const { fitView } = useReactFlow<GraphNode>()
   const graph = screen.blueprint ?? empty
   const catalog = blueprintCatalog(screen, state, blocks, integrations)
   const [choice, choose] = useState('')
   const [source, selectSource] = useState<Port>()
   const [message, setMessage] = useState('')
-  const [move, setMove] = useState<Move>()
-  const [wire, setWire] = useState<{ x: number; y: number }>()
+  const [dragPositions, setDragPositions] = useState<Record<string, XYPosition>>({})
   const byId = new Map(graph.nodes.map(node => [node.id, node]))
   const options: BlueprintNode[] = [
     ...[...catalog.ui.keys()].filter(block => !graph.nodes.some(node => node.kind === 'block' && node.block === block))
@@ -35,36 +80,19 @@ export function BlueprintEditor({ screen, state, blocks, integrations, change, o
     ])
   ]
   const issues = blueprintIssues(graph, catalog)
-  const width = Math.max(720, ...graph.nodes.map(node => (move?.node === node.id ? move.x : node.x) + nodeWidth + 32))
-  const height = Math.max(400, ...graph.nodes.map(node => {
-    const ports = catalog.ports(node)
-    return (move?.node === node.id ? move.y : node.y) + headerHeight +
-      pinHeight * Math.max(1, ports?.inputs.length ?? 0, ports?.outputs.length ?? 0) + 40
-  }))
-
-  function point(port: Port, output: boolean) {
-    const node = byId.get(port.node)
-    if (!node) return
-    const pins = catalog.ports(node)?.[output ? 'outputs' : 'inputs']
-    const index = pins?.findIndex(pin => pin.id === port.pin) ?? -1
-    if (index < 0) return
-    const position = move?.node === node.id ? move : node
-    return { x: position.x + (output ? nodeWidth : 0), y: position.y + headerHeight + pinHeight * (index + 0.5) }
-  }
-
-  function connect(to: Port) {
-    if (!source) return
-    const node = byId.get(source.node)
+  function connect(from: Port | undefined, to: Port) {
+    if (!from) return
+    const node = byId.get(from.node)
     const target = byId.get(to.node)
-    const output = node && catalog.ports(node)?.outputs.find(pin => pin.id === source.pin)
+    const output = node && catalog.ports(node)?.outputs.find(pin => pin.id === from.pin)
     const input = target && catalog.ports(target)?.inputs.find(pin => pin.id === to.pin)
     if (!output || output.type !== input?.type) {
       setMessage('Choose an input with the same pin type.')
       return
     }
-    const edge: BlueprintEdge = { kind: output.type === 'execution' ? 'execution' : 'data', from: source, to }
+    const edge: BlueprintEdge = { kind: output.type === 'execution' ? 'execution' : 'data', from, to }
     const edges = graph.edges.filter(previous => edge.kind === 'execution'
-      ? !(previous.from.node === source.node && previous.from.pin === source.pin)
+      ? !(previous.from.node === from.node && previous.from.pin === from.pin)
       : !(previous.to.node === to.node && previous.to.pin === to.pin))
     if (edges.length >= 80) { setMessage('This screen has reached the connection limit.'); return }
     const next = { ...graph, edges: [...edges, edge] }
@@ -75,11 +103,46 @@ export function BlueprintEditor({ screen, state, blocks, integrations, change, o
     setMessage('')
   }
 
-  function startMove(event: PointerEvent<HTMLButtonElement>, node: BlueprintNode) {
-    if (event.button !== 0) return
-    event.currentTarget.setPointerCapture(event.pointerId)
-    setMove({ node: node.id, startX: event.clientX - node.x, startY: event.clientY - node.y, x: node.x, y: node.y })
+  const moveNodes: OnNodesChange<GraphNode> = updates => {
+    const moving: Record<string, XYPosition> = {}
+    const settled = new Map<string, XYPosition>()
+    for (const update of updates) {
+      if (update.type !== 'position' || !update.position) continue
+      if (update.dragging) moving[update.id] = update.position
+      else settled.set(update.id, update.position)
+    }
+    if (Object.keys(moving).length || settled.size) setDragPositions(previous => {
+      const next = { ...previous, ...moving }
+      for (const id of settled.keys()) delete next[id]
+      return next
+    })
+    if (settled.size) change({ ...graph, nodes: graph.nodes.map(node =>
+      settled.has(node.id) ? { ...node, ...settled.get(node.id)! } : node) })
   }
+
+  function removeNode(id: string) {
+    change({ ...graph, nodes: graph.nodes.filter(node => node.id !== id),
+      edges: graph.edges.filter(edge => edge.from.node !== id && edge.to.node !== id) })
+    if (source?.node === id) selectSource(undefined)
+  }
+
+  function connectHandles(connection: Connection) {
+    if (connection.sourceHandle && connection.targetHandle) {
+      connect({ node: connection.source, pin: connection.sourceHandle }, { node: connection.target, pin: connection.targetHandle })
+    }
+  }
+
+  const nodes: GraphNode[] = graph.nodes.map(node => ({
+    id: node.id, type: 'blueprint', position: dragPositions[node.id] ?? { x: node.x, y: node.y },
+    dragHandle: '.blueprint-node-header',
+    data: { kind: node.kind, ports: catalog.ports(node), source, select: selectSource,
+      connect: port => connect(source, port), remove: () => removeNode(node.id) }
+  }))
+  const edges: Edge[] = graph.edges.flatMap((edge, index) =>
+    byId.has(edge.from.node) && byId.has(edge.to.node) ? [{
+      id: String(index), source: edge.from.node, sourceHandle: edge.from.pin,
+      target: edge.to.node, targetHandle: edge.to.pin, className: edge.kind
+    }] : [])
 
   return <section aria-label="Blueprint" className="blueprint">
     {!graph.nodes.length && !options.length && <div className="blueprint-empty">
@@ -103,69 +166,24 @@ export function BlueprintEditor({ screen, state, blocks, integrations, change, o
         change({ ...graph, nodes: [...graph.nodes, { ...node, id: crypto.randomUUID(),
           x: 24 + (index % 3) * 270, y: 24 + Math.floor(index / 3) * 180 }] })
         choose('')
+        void fitView({ padding: 0.18, maxZoom: 1 })
       }}>Add</button>
-      <span>Execution · blue</span><span>Data · green</span>
     </div>
     {source && <p role="status">Connect {source.pin} to an input. <button type="button" onClick={() => selectSource(undefined)}>Cancel</button></p>}
     {message && <p role="alert">{message}</p>}
-    <div className="blueprint-scroll">
-      <div className="blueprint-canvas" style={{ width, height }} onPointerMove={event => {
-        if (!source || !event.buttons) return
-        const bounds = event.currentTarget.getBoundingClientRect()
-        setWire({ x: event.clientX - bounds.left, y: event.clientY - bounds.top })
-      }} onPointerUp={() => setWire(undefined)} onPointerLeave={() => setWire(undefined)}>
-        <svg width={width} height={height} aria-hidden="true">
-          {graph.edges.map((edge, index) => {
-            const from = point(edge.from, true)
-            const to = point(edge.to, false)
-            if (!from || !to) return null
-            return <path key={index} className={edge.kind} d={`M ${from.x},${from.y} C ${from.x + 60},${from.y} ${to.x - 60},${to.y} ${to.x},${to.y}`} />
-          })}
-          {source && wire && (() => {
-            const from = point(source, true)
-            return from && <path className="execution" d={`M ${from.x},${from.y} L ${wire.x},${wire.y}`} />
-          })()}
-        </svg>
-        {graph.nodes.map(node => {
-          const ports = catalog.ports(node)
-          const position = move?.node === node.id ? move : node
-          return <article key={node.id} className="blueprint-node" style={{ left: position.x, top: position.y, width: nodeWidth }}>
-            <header>
-              <button type="button" className="blueprint-title" title={ports?.label} onPointerDown={event => startMove(event, node)}
-                onPointerMove={event => {
-                  if (move?.node !== node.id || !event.currentTarget.hasPointerCapture(event.pointerId)) return
-                  setMove({ ...move, x: Math.max(0, Math.min(8000, event.clientX - move.startX)),
-                    y: Math.max(0, Math.min(8000, event.clientY - move.startY)) })
-                }}
-                onPointerUp={() => {
-                  if (move?.node === node.id) change({ ...graph, nodes: graph.nodes.map(item =>
-                    item.id === node.id ? { ...item, x: move.x, y: move.y } : item) })
-                  setMove(undefined)
-                }} onPointerCancel={() => setMove(undefined)}>{ports?.label ?? 'Unavailable node'}</button>
-              <button type="button" aria-label={`Remove ${ports?.label ?? 'unavailable node'}`} onClick={() => {
-                change({ ...graph, nodes: graph.nodes.filter(item => item.id !== node.id),
-                  edges: graph.edges.filter(edge => edge.from.node !== node.id && edge.to.node !== node.id) })
-                if (source?.node === node.id) selectSource(undefined)
-              }}>×</button>
-            </header>
-            <div className="blueprint-pins">
-              <div>{ports?.inputs.map(pin => <button type="button" className={pin.type === 'execution' ? 'execution' : 'data'}
-                key={pin.id} title={pin.type} aria-label={`${ports.label} input ${pin.id}, ${pin.type}`}
-                onPointerUp={() => { if (wire) connect({ node: node.id, pin: pin.id }) }}
-                onClick={() => connect({ node: node.id, pin: pin.id })}>{pin.id}</button>)}</div>
-              <div>{ports?.outputs.map(pin => <button type="button" className={pin.type === 'execution' ? 'execution' : 'data'}
-                key={pin.id} title={pin.type} aria-label={`${ports.label} output ${pin.id}, ${pin.type}`}
-                aria-pressed={source?.node === node.id && source.pin === pin.id}
-                onPointerDown={event => {
-                  if (event.button === 0) {
-                    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
-                    selectSource({ node: node.id, pin: pin.id })
-                  }
-                }}
-                onClick={() => selectSource({ node: node.id, pin: pin.id })}>{pin.id}</button>)}</div>
-            </div>
-          </article>
-        })}
+    <div className="blueprint-canvas">
+      <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} onNodesChange={moveNodes}
+        onConnect={connectHandles} onPaneClick={() => selectSource(undefined)}
+        fitView fitViewOptions={{ padding: 0.18, maxZoom: 1 }}
+        minZoom={0.1} maxZoom={2} nodeExtent={[[-8000, -8000], [8000, 8000]]}
+        connectionRadius={28} deleteKeyCode={null} nodesConnectable edgesReconnectable={false}
+        zoomOnScroll={false} preventScrolling={false}
+        aria-label="Blueprint canvas">
+        <Background gap={18} size={1.2} />
+        <Controls showInteractive={false} fitViewOptions={{ padding: 0.18, maxZoom: 1 }} />
+      </ReactFlow>
+      <div className="blueprint-legend" aria-label="Connection types">
+        <span className="execution">Execution</span><span className="data">Data</span>
       </div>
     </div>
     {!!graph.edges.length && <ul className="blueprint-connections" aria-label="Connections">{graph.edges.map((edge, index) => {

@@ -115,12 +115,26 @@ test('wires Marketplace blocks and a signed integration in a published Blueprint
       await page.getByLabel('Add node').selectOption({ label })
       await page.getByRole('button', { name: 'Add', exact: true }).click()
     }
+    const header = page.locator('.blueprint-node-header').filter({ hasText: 'SKU Lookup' })
+    const bounds = await header.boundingBox()
+    if (!bounds) throw new Error('SKU Lookup node is outside the canvas.')
+    const x = bounds.x + bounds.width / 2
+    const y = bounds.y + bounds.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x - 60, y + 55, { steps: 8 })
+    await page.mouse.up()
+    await expect.poll(async () => {
+      const saved = await (await page.request.get(draftPath)).json()
+      const graph = JSON.parse(saved.draft).screens[0].blueprint
+      return graph?.nodes.find((node: { block?: string }) => node.block === 'lookup-block')?.x ?? 0
+    }).toBeLessThan(0)
     const connectPins = async (output: string, input: string) => {
       await page.getByRole('button', { name: output, exact: true }).click()
       await page.getByRole('button', { name: input, exact: true }).click()
     }
-    await page.getByRole('button', { name: 'SKU Lookup output submitted, execution' })
-      .dragTo(page.getByRole('button', { name: 'Set sku input run, execution' }))
+    await page.locator('.react-flow__handle[title="SKU Lookup output submitted, execution"]')
+      .dragTo(page.locator('.react-flow__handle[title="Set sku input run, execution"]'))
     await connectPins('SKU Lookup output submitted.sku, string', 'Set sku input value, string')
     await connectPins('Set sku output done, execution', 'Demo Inventory · lookup input run, execution')
     await connectPins('sku output value, string', 'Demo Inventory · lookup input input.sku, string')
@@ -133,8 +147,27 @@ test('wires Marketplace blocks and a signed integration in a published Blueprint
       const saved = await (await page.request.get(draftPath)).json()
       return JSON.parse(saved.draft).screens[0].blueprint?.edges.length
     }).toBe(7)
+    await page.setViewportSize({ width: 390, height: 844 })
+    const touch = await page.context().newCDPSession(page)
+    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true })
     await openBlueprint()
     await expect(page.getByRole('list', { name: 'Connections' }).getByRole('listitem')).toHaveCount(7)
+    await header.scrollIntoViewIfNeeded()
+    const mobileBounds = await header.boundingBox()
+    if (!mobileBounds) throw new Error('SKU Lookup node is outside the mobile canvas.')
+    const start = { x: Math.round(mobileBounds.x + mobileBounds.width / 2), y: Math.round(mobileBounds.y + mobileBounds.height / 2) }
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] })
+    for (const distance of [12, 24, 36, 48]) {
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start.x + distance, y: start.y + distance }] })
+    }
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await expect.poll(async () => {
+      const saved = await (await page.request.get(draftPath)).json()
+      const graph = JSON.parse(saved.draft).screens[0].blueprint
+      return graph.nodes.find((node: { block?: string }) => node.block === 'lookup-block').x
+    }).toBeGreaterThan(0)
+    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+    await touch.detach()
     await page.getByRole('button', { name: 'Publish app' }).click()
     await expect(page.getByText('App published', { exact: true })).toBeVisible()
 

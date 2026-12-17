@@ -3,7 +3,7 @@ import type { Application, AppNode, Scalar } from './application'
 import { packageName, releasePath, releaseReference, type BlockRelease, type BlueprintIntegration, type PinType } from './marketplace'
 
 const identifier = z.string().min(1).max(160)
-const position = { id: identifier, x: z.number().min(0).max(8000), y: z.number().min(0).max(8000) }
+const position = { id: identifier, x: z.number().min(-8000).max(8000), y: z.number().min(-8000).max(8000) }
 const endpoint = z.object({ node: identifier, pin: identifier })
 export const blueprintSchema = z.object({
   version: z.literal(1),
